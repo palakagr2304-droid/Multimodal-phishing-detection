@@ -1,1 +1,8 @@
 streamlit
+fastapi
+uvicorn[standard]
+python-multipart
+Pillow
+pytesseract
+requests
+onnxruntime
