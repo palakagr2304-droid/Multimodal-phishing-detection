@@ -1,41 +1,60 @@
-# Phishing Detection Engine
+# Multimodal AI Brand Spoofing & Credential Harvesting Phishing Detection Engine
 
-A student prototype for inspecting message text, URL strings, and screenshots.
-Scores are heuristic indicators, not probabilities or claims of accuracy.
-The URL analyzer must never open or fetch the supplied URL.
-## Module interfaces
+A student cybersecurity prototype for triaging suspicious emails, URLs, and landing-page screenshots. The planned system combines text analysis, visual brand detection, URL/domain comparison, and a local language model for explanations.
 
-All analyzer scores are heuristic indicators from 0 to 100, not probabilities.
-The URL analyzer must inspect the supplied string only; never open or fetch it.
+## Project status
 
-Functions:
+The repository currently contains the starter Streamlit screen and module scaffold. Model training, ONNX export, FastAPI endpoints, Ollama integration, and performance measurements are planned work. Update this section as each feature is implemented and verified.
 
-- `analyze_email(text: str) -> dict`
-- `analyze_url(url: str) -> dict`
-- `analyze_image(image_bytes: bytes) -> dict`
-- `calculate_threat_score(email_result=None, url_result=None, image_result=None) -> dict`
+Scores and generated explanations are prototype outputs. They are not calibrated probabilities, proof of maliciousness, or claims of detection accuracy. Never enter real credentials during testing.
 
-Each analyzer returns:
+## Planned architecture
 
-- `score`: integer from 0 to 100
-- `indicators`: list of strings
-- `explanation`: short string
+1. **Visual analysis — `modules/image_analyzer.py`**
+   - Evaluate a lightweight logo detector, such as YOLOv8-Nano or a MobileNetV3-based detector.
+   - Candidate training data includes PhishIntention and LogoDet-3K; verify dataset access terms before use.
+   - The target output includes detected brand names, bounding boxes, and confidence scores.
+   - ONNX INT8 export and local CPU timing are planned optimization and evaluation tasks. The sub-30 ms figure is a target to measure, not a current result.
 
-The URL result also contains `features`, a dictionary.
-The image result also contains `ocr_text`, a string.
+2. **URL and domain analysis — `modules/url_analyzer.py`**
+   - Parse the supplied URL string locally and extract its hostname and registered domain.
+   - Compare a detected brand with a documented brand-domain mapping.
+   - Report a possible brand/domain mismatch as an indicator, not proof of phishing.
+   - Never open, fetch, or resolve the supplied URL.
 
-The fusion function returns:
+3. **Email text analysis — `modules/email_analyzer.py`**
+   - Evaluate DistilBERT or DeBERTa-v3-small for phishing intent, urgency cues, and credential-harvesting language.
+   - Candidate email datasets must be reviewed for licensing and suitability before use.
+   - Fine-tuning, ONNX INT8 export, and evaluation are planned; do not describe a model as trained until those steps are completed and recorded.
 
-- `score`: integer from 0 to 100
-- `level`: short label
-- `reasons`: list of strings
-- `recommendations`: list of strings
+4. **Signal fusion and explanation — `modules/fusion_engine.py`**
+   - Combine structured outputs from the email, URL, and screenshot analyzers.
+   - Evaluate a local Qwen 2.5 3B Instruct or Phi-3 Mini model served through Ollama for plain-English explanations.
+   - Keep the numeric risk score separate from generated text. The language model explains supplied evidence; it does not establish truth.
 
-Fusion includes only the inputs provided. Missing input does not mean safe.
-## Team ownership
+5. **Product interface — `backend.py` and `app.py`**
+   - FastAPI in `backend.py` provides local analysis endpoints.
+   - Streamlit in `app.py` provides the user interface for message text, URL text, and screenshot upload.
+   - The interface may display logo detections, urgency indicators, the heuristic score, and an explanation.
+   - The backend should analyze only submitted content and should not navigate to a target URL.
 
-- Member 1 — `feature/dashboard`: `app.py`, integration, README
-- Member 2 — `feature/email-url`: `modules/email_analyzer.py`, `modules/url_analyzer.py`
-- Member 3 — `feature/image-fusion`: `modules/image_analyzer.py`, `modules/fusion_engine.py`
+## Repository structure
 
-Work on your assigned branch and open a pull request into `main`.
+```text
+phishing-detection-engine/
+├── app.py
+├── backend.py
+├── requirements.txt
+├── README.md
+├── modules/
+│   ├── __init__.py
+│   ├── image_analyzer.py
+│   ├── email_analyzer.py
+│   ├── url_analyzer.py
+│   └── fusion_engine.py
+├── tests/
+│   ├── test_modules.py
+│   ├── test_email_url.py
+│   └── test_image_fusion.py
+└── models/
+    └── README.md
