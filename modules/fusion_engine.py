@@ -1,0 +1,256 @@
+"""
+Multimodal Fusion Engine & AI Threat Narrator
+Domain 3: Cybersecurity & Threat Intelligence - Multimodal Phishing Detection Engine
+
+Member 2 Ownership:
+- Combines multimodal signals:
+    - Member 1 Vision: brand_detected (e.g. 'Microsoft'), domain_match (e.g. False)
+    - Member 2 NLP: urgency_score (e.g. 0.94), is_phishing_text (e.g. True)
+- Prompts a local SLM via Ollama (Qwen-2.5-3B-Instruct or Phi-3-Mini) to explain why the email/page is a scam.
+- Hands off structured verdict and 3-4 sentence plain-English threat summary to the team.
+"""
+
+import os
+import json
+from typing import Dict, Any, Optional
+import requests
+
+
+class FusionEngine:
+    """
+    Multimodal threat fusion engine and local SLM narrator.
+    Synthesizes visual brand detection, domain integrity, and text urgency cues
+    into an explainable cybersecurity report using local Ollama (Qwen-2.5-3B / Phi-3).
+    """
+
+    def __init__(
+        self,
+        ollama_host: str = "http://localhost:11434",
+        primary_model: str = "qwen2.5:3b",
+        fallback_model: str = "phi3:mini",
+        timeout: float = 6.0,
+    ):
+        self.ollama_host = os.getenv("OLLAMA_HOST", ollama_host)
+        self.primary_model = os.getenv("OLLAMA_MODEL", primary_model)
+        self.fallback_model = fallback_model
+        self.timeout = timeout
+
+    def _is_ollama_available(self) -> bool:
+        """Checks if local Ollama daemon is reachable."""
+        try:
+            resp = requests.get(f"{self.ollama_host}/api/tags", timeout=1.5)
+            return resp.status_code == 200
+        except Exception:
+            return False
+
+    def _build_prompt(
+        self,
+        brand_detected: Optional[str],
+        domain_match: Optional[bool],
+        urgency_score: float,
+        is_phishing_text: bool,
+        sender_email: Optional[str] = None,
+        target_url: Optional[str] = None,
+    ) -> str:
+        """Constructs an instruction prompt for the local SLM."""
+        brand_str = brand_detected if brand_detected else "Unknown / None"
+        domain_str = "Matched (Authentic)" if domain_match else "Mismatch / Spoofed (Unauthentic)"
+        if domain_match is None:
+            domain_str = "Not Applicable / Unspecified"
+
+        prompt = (
+            "You are an expert cybersecurity SOC analyst. Analyze the following security detection telemetry "
+            "and explain why this email/page is a scam in 3 to 4 concise, clear sentences. Focus on brand spoofing, "
+            "fake urgency manipulation, and credential harvesting risks. Do not use bullet points or introductory filler.\n\n"
+            "TELEMETRY DATA:\n"
+            f"- Brand Detected via Logo OCR/Vision: {brand_str}\n"
+            f"- Domain Authentication Match: {domain_str}\n"
+            f"- NLP Psychological Urgency Score: {urgency_score:.2f} / 1.00\n"
+            f"- NLP Phishing Intent: {'High Phishing Probability' if is_phishing_text else 'Low / Benign'}\n"
+        )
+
+        if sender_email:
+            prompt += f"- Sender Header: {sender_email}\n"
+        if target_url:
+            prompt += f"- Suspicious URL / Link: {target_url}\n"
+
+        prompt += "\nExplain the threat clearly in 3 to 4 sentences:"
+        return prompt
+
+    def _call_ollama(self, prompt: str) -> Optional[str]:
+        """Calls the local Ollama API to generate the explanation."""
+        endpoint = f"{self.ollama_host}/api/generate"
+
+        for model in [self.primary_model, self.fallback_model]:
+            try:
+                payload = {
+                    "model": model,
+                    "prompt": prompt,
+                    "stream": False,
+                    "options": {
+                        "temperature": 0.2,
+                        "num_predict": 160,
+                        "top_p": 0.9,
+                    },
+                }
+                resp = requests.post(endpoint, json=payload, timeout=self.timeout)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    response_text = data.get("response", "").strip()
+                    if response_text:
+                        return response_text
+            except Exception:
+                continue
+        return None
+
+    def _generate_rule_based_summary(
+        self,
+        brand_detected: Optional[str],
+        domain_match: Optional[bool],
+        urgency_score: float,
+        is_phishing_text: bool,
+    ) -> str:
+        """
+        Expert cybersecurity triage generator used when Ollama is unavailable.
+        Produces deterministic, professional 3-4 sentence threat descriptions.
+        """
+        sentences = []
+        brand_name = brand_detected or "a legitimate corporate service"
+
+        if domain_match is False and brand_detected:
+            sentences.append(
+                f"High-risk brand spoofing detected: the landing page or email visually imitates {brand_name}, "
+                f"yet the destination domain fails official brand authentication."
+            )
+        elif brand_detected:
+            sentences.append(
+                f"The communication claims affiliation with {brand_name} while directing traffic to an unverified domain."
+            )
+        else:
+            sentences.append(
+                "Suspicious communication detected with indicators of deceptive identity masking."
+            )
+
+        if urgency_score >= 0.70 or is_phishing_text:
+            sentences.append(
+                f"The text leverages psychological coercion with an elevated urgency score of {urgency_score:.2f}, "
+                "threatening immediate account suspension to panic the recipient into acting impulsively."
+            )
+        else:
+            sentences.append(
+                "The message contains social engineering cues designed to solicit user interaction without typical enterprise safeguards."
+            )
+
+        sentences.append(
+            "Users should not enter credentials or follow embedded links, as this pattern strongly corresponds to a credential harvesting attack."
+        )
+
+        return " ".join(sentences)
+
+    def fuse_and_explain(
+        self,
+        brand_detected: Optional[str],
+        domain_match: Optional[bool],
+        urgency_score: float,
+        is_phishing_text: bool,
+        sender_email: Optional[str] = None,
+        target_url: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """
+        Multimodal Fusion and AI Threat Triage.
+
+        Parameters:
+            brand_detected: Brand name detected by Member 1's YOLOv8 (e.g., 'Microsoft', 'Google').
+            domain_match: True if registered domain matches brand, False if spoofed.
+            urgency_score: Member 2's NLP social engineering urgency score (0.00 - 1.00).
+            is_phishing_text: Member 2's NLP binary classification verdict.
+            sender_email: Optional sender address.
+            target_url: Optional embedded link / landing page URL.
+
+        Returns:
+            Dict matching team handoff contract:
+            {
+                "is_phishing_text": bool,
+                "urgency_score": float,
+                "threat_summary": str,
+                "overall_verdict": str,
+                "risk_level": str,
+                "ai_engine": str
+            }
+        """
+        # Multimodal Risk Calculation
+        is_spoofed_brand = (brand_detected is not None) and (domain_match is False)
+        is_high_urgency = urgency_score >= 0.65 or is_phishing_text
+
+        if is_spoofed_brand and is_high_urgency:
+            risk_level = "CRITICAL"
+            verdict = "PHISHING"
+        elif is_spoofed_brand or is_high_urgency:
+            risk_level = "HIGH"
+            verdict = "PHISHING"
+        elif urgency_score >= 0.40:
+            risk_level = "MEDIUM"
+            verdict = "SUSPICIOUS"
+        else:
+            risk_level = "LOW"
+            verdict = "BENIGN"
+
+        # Generate threat narration via local Ollama SLM (or expert fallback)
+        prompt = self._build_prompt(
+            brand_detected=brand_detected,
+            domain_match=domain_match,
+            urgency_score=urgency_score,
+            is_phishing_text=is_phishing_text,
+            sender_email=sender_email,
+            target_url=target_url,
+        )
+
+        threat_summary = None
+        ai_engine = "ollama:local"
+
+        if self._is_ollama_available():
+            threat_summary = self._call_ollama(prompt)
+
+        if not threat_summary:
+            threat_summary = self._generate_rule_based_summary(
+                brand_detected=brand_detected,
+                domain_match=domain_match,
+                urgency_score=urgency_score,
+                is_phishing_text=is_phishing_text,
+            )
+            ai_engine = "expert_triage_fallback"
+
+        return {
+            "is_phishing_text": bool(is_phishing_text),
+            "urgency_score": round(float(urgency_score), 2),
+            "threat_summary": threat_summary,
+            "overall_verdict": verdict,
+            "risk_level": risk_level,
+            "ai_engine": ai_engine,
+        }
+
+
+# Global instance for seamless reuse across backend and dashboard
+_default_fusion_engine: Optional[FusionEngine] = None
+
+
+def generate_threat_report(
+    brand_detected: Optional[str],
+    domain_match: Optional[bool],
+    urgency_score: float,
+    is_phishing_text: bool,
+    sender_email: Optional[str] = None,
+    target_url: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Helper function to run multimodal fusion using a singleton engine instance."""
+    global _default_fusion_engine
+    if _default_fusion_engine is None:
+        _default_fusion_engine = FusionEngine()
+    return _default_fusion_engine.fuse_and_explain(
+        brand_detected=brand_detected,
+        domain_match=domain_match,
+        urgency_score=urgency_score,
+        is_phishing_text=is_phishing_text,
+        sender_email=sender_email,
+        target_url=target_url,
+    )

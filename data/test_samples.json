@@ -1,0 +1,80 @@
+[
+  {
+    "id": "case_1_microsoft_urgency",
+    "scenario": "Microsoft 365 Account Suspension",
+    "simulated_member1_vision": {
+      "brand_detected": "Microsoft",
+      "confidence": 0.94,
+      "domain_match": false,
+      "target_url": "http://micros0ft-login-verify.com/auth"
+    },
+    "email_text": "URGENT: Your Microsoft 365 business account will be terminated in 24 hours due to suspicious sign-in activity. Immediate action required: verify your login credentials now to prevent permanent data loss.",
+    "expected_phishing": true,
+    "expected_urgency_min": 0.70
+  },
+  {
+    "id": "case_2_paypal_financial",
+    "scenario": "PayPal Unauthorized Wire Transfer",
+    "simulated_member1_vision": {
+      "brand_detected": "PayPal",
+      "confidence": 0.91,
+      "domain_match": false,
+      "target_url": "https://secure-paypal-dispute-center.net/login"
+    },
+    "email_text": "Security Alert: An unauthorized wire transfer of $1,450.00 was approved from your PayPal account. If you did not authorize this payment, click here immediately within 1 hour to cancel the transaction and dispute charges.",
+    "expected_phishing": true,
+    "expected_urgency_min": 0.70
+  },
+  {
+    "id": "case_3_okta_sso_harvesting",
+    "scenario": "Okta Enterprise SSO Session Expiry",
+    "simulated_member1_vision": {
+      "brand_detected": "Okta",
+      "confidence": 0.89,
+      "domain_match": false,
+      "target_url": "https://okta-sso-corporate-reauth.com/portal"
+    },
+    "email_text": "IT Helpdesk Notice: Your enterprise Okta Single Sign-On credentials have expired. Critical action: update and validate your password details immediately to maintain workstation access.",
+    "expected_phishing": true,
+    "expected_urgency_min": 0.65
+  },
+  {
+    "id": "case_4_google_workspace_quota",
+    "scenario": "Google Drive Storage Exceeded Panic",
+    "simulated_member1_vision": {
+      "brand_detected": "Google",
+      "confidence": 0.93,
+      "domain_match": false,
+      "target_url": "https://drive-google-cloud-storage-renew.xyz/login"
+    },
+    "email_text": "Final Notice: Your Google Workspace storage is 99% full. Incoming corporate emails will be blocked starting today unless you verify account quota and update billing information now.",
+    "expected_phishing": true,
+    "expected_urgency_min": 0.65
+  },
+  {
+    "id": "case_5_benign_internal_sync",
+    "scenario": "Legitimate Corporate Team Meeting",
+    "simulated_member1_vision": {
+      "brand_detected": null,
+      "confidence": 0.0,
+      "domain_match": null,
+      "target_url": null
+    },
+    "email_text": "Hi team, here is the updated agenda for our sprint retro on Thursday at 3 PM. Please review the slides and let me know if you would like to add any discussion points.",
+    "expected_phishing": false,
+    "expected_urgency_min": 0.0
+  },
+  {
+    "id": "case_6_benign_newsletter",
+    "scenario": "Legitimate Engineering Tech Newsletter",
+    "simulated_member1_vision": {
+      "brand_detected": null,
+      "confidence": 0.0,
+      "domain_match": null,
+      "target_url": "https://python.org/blogs"
+    },
+    "email_text": "Welcome to this week's Python developer digest! Discover new libraries, read community tutorials, and catch up on the latest open-source releases.",
+    "expected_phishing": false,
+    "expected_urgency_min": 0.0
+  }
+]

@@ -3,7 +3,12 @@
 .venv/
 __pycache__/
 .pytest_cache/
-Trained models and datasets
-     models/*.onnx
-     models/*.pt
-     data/
+
+# Trained binary models (ignored to keep repo lightweight)
+models/*.onnx
+models/*.pt
+
+# Allow benchmark test samples and evaluation report
+!data/
+!data/test_samples.json
+!data/evaluation_results.json

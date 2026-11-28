@@ -1,0 +1,191 @@
+{
+  "timestamp": "2026-11-29 02:30:06",
+  "total_test_cases": 6,
+  "accuracy_pct": 100.0,
+  "average_cpu_latency_ms": 46.9,
+  "max_cpu_latency_ms": 49.58,
+  "onnx_model_used": true,
+  "results": [
+    {
+      "id": "case_1_microsoft_urgency",
+      "scenario": "Microsoft 365 Account Suspension",
+      "input_email_snippet": "URGENT: Your Microsoft 365 business account will be terminated in 24 hours due t...",
+      "member1_vision_input": {
+        "brand_detected": "Microsoft",
+        "domain_match": false,
+        "target_url": "http://micros0ft-login-verify.com/auth"
+      },
+      "member2_nlp_output": {
+        "is_phishing_text": true,
+        "urgency_score": 0.98,
+        "detected_cues": [
+          "urgency_trigger: terminated",
+          "urgency_trigger: 24 hours",
+          "credential_harvesting_prompt",
+          "authority_impersonation",
+          "urgency_trigger: urgent"
+        ],
+        "latency_ms": 46.86
+      },
+      "fusion_handoff": {
+        "overall_verdict": "PHISHING",
+        "risk_level": "CRITICAL",
+        "threat_summary": "High-risk brand spoofing detected: the landing page or email visually imitates Microsoft, yet the destination domain fails official brand authentication. The text leverages psychological coercion with an elevated urgency score of 0.98, threatening immediate account suspension to panic the recipient into acting impulsively. Users should not enter credentials or follow embedded links, as this pattern strongly corresponds to a credential harvesting attack.",
+        "ai_engine": "expert_triage_fallback"
+      },
+      "evaluation": {
+        "expected_phishing": true,
+        "actual_phishing": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "case_2_paypal_financial",
+      "scenario": "PayPal Unauthorized Wire Transfer",
+      "input_email_snippet": "Security Alert: An unauthorized wire transfer of $1,450.00 was approved from you...",
+      "member1_vision_input": {
+        "brand_detected": "PayPal",
+        "domain_match": false,
+        "target_url": "https://secure-paypal-dispute-center.net/login"
+      },
+      "member2_nlp_output": {
+        "is_phishing_text": true,
+        "urgency_score": 0.98,
+        "detected_cues": [
+          "urgency_trigger: immediately",
+          "authority_impersonation",
+          "credential_harvesting_prompt",
+          "urgency_trigger: within 1 hour"
+        ],
+        "latency_ms": 46.81
+      },
+      "fusion_handoff": {
+        "overall_verdict": "PHISHING",
+        "risk_level": "CRITICAL",
+        "threat_summary": "High-risk brand spoofing detected: the landing page or email visually imitates PayPal, yet the destination domain fails official brand authentication. The text leverages psychological coercion with an elevated urgency score of 0.98, threatening immediate account suspension to panic the recipient into acting impulsively. Users should not enter credentials or follow embedded links, as this pattern strongly corresponds to a credential harvesting attack.",
+        "ai_engine": "expert_triage_fallback"
+      },
+      "evaluation": {
+        "expected_phishing": true,
+        "actual_phishing": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "case_3_okta_sso_harvesting",
+      "scenario": "Okta Enterprise SSO Session Expiry",
+      "input_email_snippet": "IT Helpdesk Notice: Your enterprise Okta Single Sign-On credentials have expired...",
+      "member1_vision_input": {
+        "brand_detected": "Okta",
+        "domain_match": false,
+        "target_url": "https://okta-sso-corporate-reauth.com/portal"
+      },
+      "member2_nlp_output": {
+        "is_phishing_text": true,
+        "urgency_score": 0.98,
+        "detected_cues": [
+          "urgency_trigger: critical",
+          "credential_harvesting_prompt",
+          "authority_impersonation"
+        ],
+        "latency_ms": 43.07
+      },
+      "fusion_handoff": {
+        "overall_verdict": "PHISHING",
+        "risk_level": "CRITICAL",
+        "threat_summary": "High-risk brand spoofing detected: the landing page or email visually imitates Okta, yet the destination domain fails official brand authentication. The text leverages psychological coercion with an elevated urgency score of 0.98, threatening immediate account suspension to panic the recipient into acting impulsively. Users should not enter credentials or follow embedded links, as this pattern strongly corresponds to a credential harvesting attack.",
+        "ai_engine": "expert_triage_fallback"
+      },
+      "evaluation": {
+        "expected_phishing": true,
+        "actual_phishing": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "case_4_google_workspace_quota",
+      "scenario": "Google Drive Storage Exceeded Panic",
+      "input_email_snippet": "Final Notice: Your Google Workspace storage is 99% full. Incoming corporate emai...",
+      "member1_vision_input": {
+        "brand_detected": "Google",
+        "domain_match": false,
+        "target_url": "https://drive-google-cloud-storage-renew.xyz/login"
+      },
+      "member2_nlp_output": {
+        "is_phishing_text": true,
+        "urgency_score": 0.91,
+        "detected_cues": [
+          "urgency_trigger: blocked",
+          "urgency_trigger: final notice",
+          "credential_harvesting_prompt"
+        ],
+        "latency_ms": 49.58
+      },
+      "fusion_handoff": {
+        "overall_verdict": "PHISHING",
+        "risk_level": "CRITICAL",
+        "threat_summary": "High-risk brand spoofing detected: the landing page or email visually imitates Google, yet the destination domain fails official brand authentication. The text leverages psychological coercion with an elevated urgency score of 0.91, threatening immediate account suspension to panic the recipient into acting impulsively. Users should not enter credentials or follow embedded links, as this pattern strongly corresponds to a credential harvesting attack.",
+        "ai_engine": "expert_triage_fallback"
+      },
+      "evaluation": {
+        "expected_phishing": true,
+        "actual_phishing": true,
+        "passed": true
+      }
+    },
+    {
+      "id": "case_5_benign_internal_sync",
+      "scenario": "Legitimate Corporate Team Meeting",
+      "input_email_snippet": "Hi team, here is the updated agenda for our sprint retro on Thursday at 3 PM. Pl...",
+      "member1_vision_input": {
+        "brand_detected": null,
+        "domain_match": null,
+        "target_url": null
+      },
+      "member2_nlp_output": {
+        "is_phishing_text": false,
+        "urgency_score": 0.33,
+        "detected_cues": [],
+        "latency_ms": 48.56
+      },
+      "fusion_handoff": {
+        "overall_verdict": "BENIGN",
+        "risk_level": "LOW",
+        "threat_summary": "Suspicious communication detected with indicators of deceptive identity masking. The message contains social engineering cues designed to solicit user interaction without typical enterprise safeguards. Users should not enter credentials or follow embedded links, as this pattern strongly corresponds to a credential harvesting attack.",
+        "ai_engine": "expert_triage_fallback"
+      },
+      "evaluation": {
+        "expected_phishing": false,
+        "actual_phishing": false,
+        "passed": true
+      }
+    },
+    {
+      "id": "case_6_benign_newsletter",
+      "scenario": "Legitimate Engineering Tech Newsletter",
+      "input_email_snippet": "Welcome to this week's Python developer digest! Discover new libraries, read com...",
+      "member1_vision_input": {
+        "brand_detected": null,
+        "domain_match": null,
+        "target_url": "https://python.org/blogs"
+      },
+      "member2_nlp_output": {
+        "is_phishing_text": false,
+        "urgency_score": 0.32,
+        "detected_cues": [],
+        "latency_ms": 46.53
+      },
+      "fusion_handoff": {
+        "overall_verdict": "BENIGN",
+        "risk_level": "LOW",
+        "threat_summary": "Suspicious communication detected with indicators of deceptive identity masking. The message contains social engineering cues designed to solicit user interaction without typical enterprise safeguards. Users should not enter credentials or follow embedded links, as this pattern strongly corresponds to a credential harvesting attack.",
+        "ai_engine": "expert_triage_fallback"
+      },
+      "evaluation": {
+        "expected_phishing": false,
+        "actual_phishing": false,
+        "passed": true
+      }
+    }
+  ]
+}
