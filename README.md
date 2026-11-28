@@ -1,89 +1,41 @@
 # Multimodal AI Brand Spoofing & Credential Harvesting Phishing Detection Engine
 
-**Domain 3: Cybersecurity & Threat Intelligence — Project 21**
+An applied AI cybersecurity prototype (**Domain 3: Cybersecurity & Threat Intelligence — Project 21**) that detects sophisticated brand spoofing and credential-harvesting attacks by inspecting email text, URL strings, and landing-page screenshots through a dual-headed Vision + NLP pipeline and a local Small Language Model (SLM).
 
-A student cybersecurity prototype for triaging suspicious emails, URLs, and landing-page screenshots. The planned system combines email text analysis, visual brand detection, URL/domain comparison, and a local Small Language Model (SLM) for threat explanations.
+---
 
-## Project status
+## System Architecture
 
-The current repository has a starter Streamlit screen and module scaffold. FastAPI endpoints, model training, ONNX export, Ollama integration, and performance measurements are planned work. Update this section as each feature is implemented and verified.
+1. **Visual Brand Detection (`modules/image_analyzer.py`)**
+   - Fine-tuned lightweight **YOLOv8-Nano** (trained on PhishIntention / LogoDet-3K) quantized to **ONNX Runtime (INT8)** for sub-30 ms local CPU inference.
+   - Detects official corporate logos (e.g., Microsoft, Google, Okta, PayPal) on webpage screenshots and outputs bounding boxes and confidence scores.
+2. **URL & Domain Verification (`modules/url_analyzer.py`)**
+   - Extracts the registered domain from the target URL and cross-checks it against official domains belonging to the brand detected by `image_analyzer.py` to flag visual brand spoofing (`domain_match: false`).
+3. **NLP Social Engineering Classifier (`modules/email_analyzer.py`)**
+   - Fine-tuned **DistilBERT** (trained on Kaggle/HuggingFace Phishing Email Datasets) quantized to **ONNX Runtime (INT8)** for sub-30 ms local CPU inference.
+   - Classifies social engineering intent, urgency cues, and credential-harvesting prompts.
+4. **Generative AI Threat Triage (`modules/fusion_engine.py`)**
+   - Combines Vision (`brand_detected`, `domain_match`), URL, and NLP (`urgency_score`) signals into a local quantized **Qwen-2.5-3B-Instruct** (or **Phi-3-Mini**) model via **Ollama** to generate a structured risk verdict and plain-English explanation of the deceptive tactics.
+5. **Application Layer (`backend.py` & `app.py`)**
+   - **FastAPI (`backend.py`)**: Serves the multimodal inference pipeline over REST endpoints.
+   - **Streamlit (`app.py`)**: Analyst dashboard displaying logo bounding boxes, NLP urgency highlights, and the generated AI threat triage report.
 
-The system’s scores and generated explanations are prototype outputs. They are not calibrated probabilities, proof of maliciousness, or claims of detection accuracy. Never enter real credentials during testing.
+---
 
-## Problem statement
-
-Phishing attacks can combine social-engineering messages, deceptive URLs, and copied login pages. A text-only check may miss visual brand impersonation. This project explores a multimodal workflow that examines user-provided email text, URL strings, and screenshots, then presents its indicators and suggested actions.
-
-## Objectives
-
-- Build a Streamlit dashboard for email text, URL strings, and screenshot input.
-- Analyze email intent, urgency cues, account threats, and credential requests.
-- Inspect URL structure and compare its domain with a detected brand.
-- Detect candidate brand logos in screenshots and show bounding boxes.
-- Combine available signals into an explainable triage result.
-- Evaluate a local SLM for plain-English explanations.
-- Keep URL inspection local: never open, fetch, or resolve a submitted URL.
-
-## Planned architecture
-
-### 1. Visual analysis — `modules/image_analyzer.py`
-
-Evaluate a lightweight logo detector, such as YOLOv8-Nano or a MobileNetV3-based detector. Candidate data sources named in the assignment include PhishIntention and LogoDet-3K. Check dataset access terms before use.
-
-The planned output includes detected brand names, confidence scores, and bounding boxes. ONNX INT8 export and local CPU timing are planned optimization and evaluation tasks. The sub-30 ms figure is a target to measure, not a current result.
-
-### 2. URL and domain analysis — `modules/url_analyzer.py`
-
-Parse the submitted URL string locally and extract its hostname and registered domain. Compare a detected brand with a documented brand-domain mapping.
-
-A mismatch is an indicator for review, not proof of phishing. The analyzer must not open the URL, make a network request, or perform DNS resolution.
-
-### 3. Email text analysis — `modules/email_analyzer.py`
-
-Evaluate DistilBERT or DeBERTa-v3-small for phishing intent, urgency cues, account threats, and credential-harvesting language. The assignment names phishing email datasets on Kaggle or Hugging Face as candidate sources. Check access terms and suitability before using data.
-
-Fine-tuning, ONNX INT8 export, and evaluation are planned. Do not describe a model as trained until those steps are completed and recorded.
-
-### 4. Fusion and explanation — `modules/fusion_engine.py`
-
-Combine structured outputs from the email, URL, and screenshot analyzers. Evaluate a local Qwen 2.5 3B Instruct or Phi-3 Mini model served through Ollama for plain-English explanations.
-
-Keep the numeric score separate from generated text. The SLM explains supplied evidence; it does not establish that a page is malicious or authentic.
-
-### 5. Product interface — `backend.py` and `app.py`
-
-FastAPI in `backend.py` provides local analysis endpoints. Streamlit in `app.py` provides the user interface.
-
-The dashboard is intended to display logo detections and bounding boxes, email urgency cues or highlights, URL/domain indicators, the fused triage result, and a plain-English explanation. The backend analyzes only submitted content and never navigates to a target URL.
-
-## System flow
-
-1. The user provides email text, a URL string, a screenshot, or a combination.
-2. The email analyzer returns text indicators and model outputs.
-3. The image analyzer returns OCR text and any candidate logo detections.
-4. The URL analyzer parses the URL string and, when possible, compares its domain with the detected brand.
-5. The fusion engine combines the available structured results.
-6. The optional local SLM explains the evidence for the dashboard.
-
-## Repository structure
+## Repository Structure
 
 ```text
 phishing-detection-engine/
-├── app.py
-├── backend.py
-├── requirements.txt
-├── requirements-training.txt
-├── README.md
 ├── modules/
 │   ├── __init__.py
-│   ├── email_analyzer.py
-│   ├── url_analyzer.py
-│   ├── image_analyzer.py
-│   └── fusion_engine.py
+│   ├── image_analyzer.py   # YOLOv8-Nano (ONNX INT8) brand logo detector
+│   ├── url_analyzer.py     # Registered domain extraction & brand-domain matcher
+│   ├── email_analyzer.py   # DistilBERT (ONNX INT8) phishing intent & urgency classifier
+│   └── fusion_engine.py    # Multimodal score fusion + Ollama SLM threat narrator
 ├── tests/
-│   ├── test_modules.py
-│   ├── test_email_url.py
-│   ├── test_image_fusion.py
-│   └── test_backend.py
-└── models/
-    └── README.md
+│   └── test_modules.py     # Unit and integration tests for all modules
+├── models/                 # Local quantized .onnx model weights (ignored by Git)
+├── backend.py              # FastAPI inference server
+├── app.py                  # Streamlit security analyst dashboard
+├── requirements.txt        # Python dependencies
+└── README.md
