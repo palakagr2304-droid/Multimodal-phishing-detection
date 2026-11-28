@@ -6,3 +6,4 @@ Pillow
 pytesseract
 requests
 onnxruntime
+tldextract
