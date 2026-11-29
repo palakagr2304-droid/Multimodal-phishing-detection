@@ -54,20 +54,23 @@ def analyze_image(
 
     if model_available:
         model = _load_model(str(model_file.resolve()))
-        prediction = model.predict(source=str(image_path), conf=confidence, verbose=False)[0]
-        for box in prediction.boxes:
-            class_id = int(box.cls[0].item())
-            score = float(box.conf[0].item())
-            coordinates = [round(float(value), 2) for value in box.xyxy[0].tolist()]
-            brand = classes[class_id] if class_id < len(classes) else str(class_id)
-            detections.append(
-                {
-                    "brand_detected": brand,
-                    "confidence": round(score, 4),
-                    "bbox": coordinates,
-                    "class_id": class_id,
-                }
-            )
+        if model is not None:
+            prediction = model.predict(source=str(image_path), conf=confidence, verbose=False)[0]
+            for box in prediction.boxes:
+                class_id = int(box.cls[0].item())
+                score = float(box.conf[0].item())
+                coordinates = [round(float(value), 2) for value in box.xyxy[0].tolist()]
+                brand = classes[class_id] if class_id < len(classes) else str(class_id)
+                detections.append(
+                    {
+                        "brand_detected": brand,
+                        "confidence": round(score, 4),
+                        "bbox": coordinates,
+                        "class_id": class_id,
+                    }
+                )
+        else:
+            model_available = False
 
     best = max(detections, key=lambda item: item["confidence"], default=None)
 
@@ -86,7 +89,8 @@ def analyze_image(
 @lru_cache(maxsize=2)
 def _load_model(model_path: str):
     """Load a YOLO or ONNX model once per process."""
-
-    from ultralytics import YOLO
-
-    return YOLO(model_path)
+    try:
+        from ultralytics import YOLO
+        return YOLO(model_path)
+    except (ImportError, Exception):
+        return None
