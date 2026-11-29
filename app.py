@@ -321,13 +321,7 @@ def main() -> None:
         if uploaded_file is not None:
             st.image(uploaded_file, caption="Uploaded Screenshot Preview", use_container_width=True)
 
-    btn_col1, btn_col2 = st.columns([3, 1])
-    with btn_col1:
-        analyze_clicked = st.button("🔍 Analyze Threat", type="primary", use_container_width=True)
-    with btn_col2:
-        clear_clicked = st.button("🗑️ Clear", use_container_width=True)
-
-    if clear_clicked:
+    def reset_inputs() -> None:
         st.session_state["email_input"] = ""
         st.session_state["url_input"] = ""
         st.session_state["sender_input"] = ""
@@ -336,7 +330,12 @@ def main() -> None:
         st.session_state.pop("last_mode", None)
         st.session_state.pop("last_email", None)
         st.session_state.pop("last_image_bytes", None)
-        st.rerun()
+
+    btn_col1, btn_col2 = st.columns([3, 1])
+    with btn_col1:
+        analyze_clicked = st.button("🔍 Analyze Threat", type="primary", use_container_width=True)
+    with btn_col2:
+        st.button("🗑️ Clear", on_click=reset_inputs, use_container_width=True)
 
     if analyze_clicked:
         if not email_text.strip() and not url.strip() and uploaded_file is None:
