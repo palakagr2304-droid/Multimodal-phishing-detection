@@ -1,9 +1,9 @@
 {
-  "timestamp": "2026-11-29 02:30:06",
+  "timestamp": "2026-11-29 18:19:38",
   "total_test_cases": 6,
   "accuracy_pct": 100.0,
-  "average_cpu_latency_ms": 46.9,
-  "max_cpu_latency_ms": 49.58,
+  "average_cpu_latency_ms": 63.21,
+  "max_cpu_latency_ms": 82.62,
   "onnx_model_used": true,
   "results": [
     {
@@ -20,12 +20,12 @@
         "urgency_score": 0.98,
         "detected_cues": [
           "urgency_trigger: terminated",
-          "urgency_trigger: 24 hours",
           "credential_harvesting_prompt",
-          "authority_impersonation",
-          "urgency_trigger: urgent"
+          "urgency_trigger: urgent",
+          "urgency_trigger: 24 hours",
+          "authority_impersonation"
         ],
-        "latency_ms": 46.86
+        "latency_ms": 50.94
       },
       "fusion_handoff": {
         "overall_verdict": "PHISHING",
@@ -53,11 +53,11 @@
         "urgency_score": 0.98,
         "detected_cues": [
           "urgency_trigger: immediately",
-          "authority_impersonation",
+          "urgency_trigger: within 1 hour",
           "credential_harvesting_prompt",
-          "urgency_trigger: within 1 hour"
+          "authority_impersonation"
         ],
-        "latency_ms": 46.81
+        "latency_ms": 61.27
       },
       "fusion_handoff": {
         "overall_verdict": "PHISHING",
@@ -84,11 +84,11 @@
         "is_phishing_text": true,
         "urgency_score": 0.98,
         "detected_cues": [
-          "urgency_trigger: critical",
+          "authority_impersonation",
           "credential_harvesting_prompt",
-          "authority_impersonation"
+          "urgency_trigger: critical"
         ],
-        "latency_ms": 43.07
+        "latency_ms": 58.03
       },
       "fusion_handoff": {
         "overall_verdict": "PHISHING",
@@ -116,10 +116,10 @@
         "urgency_score": 0.91,
         "detected_cues": [
           "urgency_trigger: blocked",
-          "urgency_trigger: final notice",
-          "credential_harvesting_prompt"
+          "credential_harvesting_prompt",
+          "urgency_trigger: final notice"
         ],
-        "latency_ms": 49.58
+        "latency_ms": 82.62
       },
       "fusion_handoff": {
         "overall_verdict": "PHISHING",
@@ -146,7 +146,7 @@
         "is_phishing_text": false,
         "urgency_score": 0.33,
         "detected_cues": [],
-        "latency_ms": 48.56
+        "latency_ms": 46.48
       },
       "fusion_handoff": {
         "overall_verdict": "BENIGN",
@@ -173,7 +173,7 @@
         "is_phishing_text": false,
         "urgency_score": 0.32,
         "detected_cues": [],
-        "latency_ms": 46.53
+        "latency_ms": 79.9
       },
       "fusion_handoff": {
         "overall_verdict": "BENIGN",
