@@ -11,6 +11,8 @@ models/*.pt
 
 # Allow benchmark test samples and evaluation report
 !data/
+!data/email_analysis/
+!data/email_analysis/*.json
 !data/test_samples.json
 !data/evaluation_results.json
 

@@ -5,7 +5,7 @@ Domain 3: Cybersecurity & Threat Intelligence - Multimodal Phishing Detection En
 Member 2 Ownership:
 - Evaluates EmailAnalyzer (DistilBERT ONNX INT8) on curated test emails.
 - Runs FusionEngine (Local SLM Narrator) with simulated Member 1 inputs.
-- Stores complete test telemetry in data/evaluation_results.json for Member 3 and the judges.
+- Stores complete test telemetry in data/email_analysis/evaluation_results.json for Member 3 and the judges.
 """
 
 import os
@@ -20,8 +20,11 @@ from typing import Dict, Any, List
 from modules.email_analyzer import EmailAnalyzer
 from modules.fusion_engine import FusionEngine
 
-SAMPLES_FILE = os.path.join("data", "test_samples.json")
-RESULTS_FILE = os.path.join("data", "evaluation_results.json")
+SAMPLES_FILE = os.path.join("data", "email_analysis", "test_samples.json")
+if not os.path.exists(SAMPLES_FILE):
+    SAMPLES_FILE = os.path.join("data", "test_samples.json")
+
+RESULTS_FILE = os.path.join("data", "email_analysis", "evaluation_results.json")
 
 
 def run_evaluation() -> Dict[str, Any]:
