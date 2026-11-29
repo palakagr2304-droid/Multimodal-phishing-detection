@@ -246,6 +246,8 @@ def main() -> None:
         st.session_state["url_input"] = ""
     if "sender_input" not in st.session_state:
         st.session_state["sender_input"] = ""
+    if "uploader_key" not in st.session_state:
+        st.session_state["uploader_key"] = 0
 
     samples = _load_samples()
 
@@ -301,12 +303,28 @@ def main() -> None:
         uploaded_file = st.file_uploader(
             "Upload Webpage Screenshot",
             type=["png", "jpg", "jpeg", "webp", "bmp"],
+            key=f"uploader_{st.session_state['uploader_key']}",
             help="Upload a landing-page screenshot for YOLOv8 brand logo detection.",
         )
         if uploaded_file is not None:
             st.image(uploaded_file, caption="Uploaded Screenshot Preview", use_container_width=True)
 
-    analyze_clicked = st.button("Analyze Threat", type="primary", use_container_width=True)
+    btn_col1, btn_col2 = st.columns([3, 1])
+    with btn_col1:
+        analyze_clicked = st.button("🔍 Analyze Threat", type="primary", use_container_width=True)
+    with btn_col2:
+        clear_clicked = st.button("🗑️ Clear", use_container_width=True)
+
+    if clear_clicked:
+        st.session_state["email_input"] = ""
+        st.session_state["url_input"] = ""
+        st.session_state["sender_input"] = ""
+        st.session_state["uploader_key"] += 1
+        st.session_state.pop("last_result", None)
+        st.session_state.pop("last_mode", None)
+        st.session_state.pop("last_email", None)
+        st.session_state.pop("last_image_bytes", None)
+        st.rerun()
 
     if analyze_clicked:
         if not email_text.strip() and not url.strip() and uploaded_file is None:
