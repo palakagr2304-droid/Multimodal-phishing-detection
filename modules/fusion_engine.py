@@ -12,7 +12,7 @@ Member 2 Ownership:
 
 import os
 import json
-from typing import Dict, Any, Optional
+from typing import Dict, Any, Optional, List
 import requests
 
 
@@ -109,6 +109,9 @@ class FusionEngine:
         domain_match: Optional[bool],
         urgency_score: float,
         is_phishing_text: bool,
+        target_url: Optional[str] = None,
+        is_suspicious_url: bool = False,
+        is_high_risk_url: bool = False,
     ) -> str:
         """
         Expert cybersecurity triage generator used when Ollama is unavailable.
@@ -122,13 +125,21 @@ class FusionEngine:
                 f"High-risk brand spoofing detected: the landing page or email visually imitates {brand_name}, "
                 f"yet the destination domain fails official brand authentication."
             )
-        elif brand_detected:
+        elif brand_detected and domain_match is True:
             sentences.append(
-                f"The communication claims affiliation with {brand_name} while directing traffic to an unverified domain."
+                f"The communication references {brand_name} and directs to an authenticated official domain."
+            )
+        elif is_suspicious_url and target_url:
+            sentences.append(
+                f"Suspicious destination link detected ({target_url}). The URL exhibits deceptive indicators such as unencrypted authentication routing or unauthorized credential harvesting parameters."
+            )
+        elif urgency_score >= 0.40 or is_phishing_text:
+            sentences.append(
+                "Suspicious communication detected with indicators of deceptive identity masking."
             )
         else:
             sentences.append(
-                "Suspicious communication detected with indicators of deceptive identity masking."
+                "Routine communication analyzed. No significant brand spoofing, deceptive URL patterns, or urgency manipulation cues were detected."
             )
 
         if urgency_score >= 0.70 or is_phishing_text:
@@ -136,14 +147,27 @@ class FusionEngine:
                 f"The text leverages psychological coercion with an elevated urgency score of {urgency_score:.2f}, "
                 "threatening immediate account suspension to panic the recipient into acting impulsively."
             )
-        else:
+        elif urgency_score >= 0.40:
             sentences.append(
                 "The message contains social engineering cues designed to solicit user interaction without typical enterprise safeguards."
             )
+        elif not is_suspicious_url and not (domain_match is False):
+            sentences.append(
+                "The message and destination structure align with expected standard communication patterns."
+            )
 
-        sentences.append(
-            "Users should not enter credentials or follow embedded links, as this pattern strongly corresponds to a credential harvesting attack."
-        )
+        if (domain_match is False and brand_detected) or is_phishing_text or urgency_score >= 0.65 or is_high_risk_url:
+            sentences.append(
+                "Users should not enter credentials or follow embedded links, as this pattern strongly corresponds to a credential harvesting attack."
+            )
+        elif is_suspicious_url:
+            sentences.append(
+                "Exercise caution before entering sensitive credentials on this unverified portal."
+            )
+        else:
+            sentences.append(
+                "Standard organizational vigilance is recommended, but no elevated credential harvesting threats were observed."
+            )
 
         return " ".join(sentences)
 
@@ -155,6 +179,8 @@ class FusionEngine:
         is_phishing_text: bool,
         sender_email: Optional[str] = None,
         target_url: Optional[str] = None,
+        url_score: float = 0.0,
+        url_indicators: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Multimodal Fusion and AI Threat Triage.
@@ -166,29 +192,39 @@ class FusionEngine:
             is_phishing_text: Member 2's NLP binary classification verdict.
             sender_email: Optional sender address.
             target_url: Optional embedded link / landing page URL.
+            url_score: Member 1's URL risk heuristic score (0 - 100).
+            url_indicators: List of suspicious URL structural red flags.
 
         Returns:
-            Dict matching team handoff contract:
-            {
-                "is_phishing_text": bool,
-                "urgency_score": float,
-                "threat_summary": str,
-                "overall_verdict": str,
-                "risk_level": str,
-                "ai_engine": str
-            }
+            Dict matching team handoff contract
         """
         # Multimodal Risk Calculation
         is_spoofed_brand = (brand_detected is not None) and (domain_match is False)
         is_high_urgency = urgency_score >= 0.65 or is_phishing_text
 
-        if is_spoofed_brand and is_high_urgency:
+        # Evaluate URL risk signals
+        is_high_risk_url = url_score >= 45.0
+        is_suspicious_url = url_score >= 25.0
+
+        if target_url:
+            t_url = target_url.lower()
+            has_http = t_url.startswith("http://")
+            has_auth_terms = any(
+                k in t_url
+                for k in ["login", "signin", "verify", "secure", "update", "account", "password"]
+            )
+            if has_http and has_auth_terms:
+                is_suspicious_url = True
+            if t_url.count("-") >= 3 and has_auth_terms:
+                is_high_risk_url = True
+
+        if is_spoofed_brand and (is_high_urgency or is_suspicious_url):
             risk_level = "CRITICAL"
             verdict = "PHISHING"
-        elif is_spoofed_brand or is_high_urgency:
+        elif is_spoofed_brand or is_high_urgency or is_high_risk_url:
             risk_level = "HIGH"
             verdict = "PHISHING"
-        elif urgency_score >= 0.40:
+        elif urgency_score >= 0.40 or is_suspicious_url:
             risk_level = "MEDIUM"
             verdict = "SUSPICIOUS"
         else:
@@ -217,6 +253,9 @@ class FusionEngine:
                 domain_match=domain_match,
                 urgency_score=urgency_score,
                 is_phishing_text=is_phishing_text,
+                target_url=target_url,
+                is_suspicious_url=is_suspicious_url,
+                is_high_risk_url=is_high_risk_url,
             )
             ai_engine = "expert_triage_fallback"
 
@@ -243,6 +282,8 @@ def generate_threat_report(
     is_phishing_text: bool,
     sender_email: Optional[str] = None,
     target_url: Optional[str] = None,
+    url_score: float = 0.0,
+    url_indicators: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Helper function to run multimodal fusion using a singleton engine instance."""
     global _default_fusion_engine
@@ -255,4 +296,6 @@ def generate_threat_report(
         is_phishing_text=is_phishing_text,
         sender_email=sender_email,
         target_url=target_url,
+        url_score=url_score,
+        url_indicators=url_indicators,
     )

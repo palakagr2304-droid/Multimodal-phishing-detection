@@ -211,6 +211,8 @@ def run_multimodal_pipeline(
         is_phishing_text=email_result.get("is_phishing_text", False),
         sender_email=sender_email.strip() if sender_email and sender_email.strip() else None,
         target_url=url_result.get("url") or None,
+        url_score=url_result.get("score", 0),
+        url_indicators=url_result.get("indicators", []),
     )
 
     return {
