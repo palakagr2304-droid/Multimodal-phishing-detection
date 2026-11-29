@@ -3,7 +3,12 @@
 .venv/
 __pycache__/
 .pytest_cache/
-Trained models and datasets
-     models/*.onnx
-     models/*.pt
-     data/
+# Trained models and datasets
+models/*.onnx
+models/*.pt
+data/LogoDet-3K.zip
+data/brand_logos/images/
+data/brand_logos/labels/
+data/real_webpages/
+runs/
+yolov8n.pt

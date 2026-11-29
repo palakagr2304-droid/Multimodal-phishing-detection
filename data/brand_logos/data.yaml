@@ -1,0 +1,12 @@
+path: data/brand_logos
+train: images/train
+val: images/val
+
+names:
+  0: Google
+  1: Microsoft
+  2: Okta
+  3: PayPal
+  4: Amazon
+  5: Netflix
+  6: Apple

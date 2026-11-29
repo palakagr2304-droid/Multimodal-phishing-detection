@@ -1,6 +1,7 @@
 import unittest
 
 from modules.url_analyzer import analyze_url
+from modules.image_analyzer import analyze_image, load_class_names
 
 
 class URLAnalyzerTests(unittest.TestCase):
@@ -36,3 +37,55 @@ class URLAnalyzerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+from modules.url_analyzer import analyze_url
+
+
+def test_url_analysis_does_not_need_network_access():
+    result = analyze_url("https://login.microsoft.com/account")
+    assert result["hostname"] == "login.microsoft.com"
+
+
+def test_registered_domain_is_extracted():
+    result = analyze_url("https://login.microsoft.com/account")
+    assert result["registered_domain"] == "microsoft.com"
+
+
+def test_domain_mismatch_for_spoofed_brand():
+    match = analyze_url("https://microsoft.com/login", "Microsoft")
+    mismatch = analyze_url("https://microsoft-login-verify.com", "Microsoft")
+    assert match["domain_match"] is True
+    assert mismatch["domain_match"] is False
+
+
+def test_analyze_url_handoff_shape():
+    result = analyze_url("https://microsoft-login-verify.com", "Microsoft")
+    assert result["detected_brand"] == "Microsoft"
+    assert result["hostname"] == "microsoft-login-verify.com"
+    assert result["registered_domain"] == "microsoft-login-verify.com"
+    assert result["domain_match"] is False
+    assert "does not match" in result["indicators"][0]
+
+
+def test_logo_classes_are_loaded_in_order():
+    assert load_class_names() == [
+        "Google",
+        "Microsoft",
+        "Okta",
+        "PayPal",
+        "Amazon",
+        "Netflix",
+        "Apple",
+    ]
+
+
+def test_image_analyzer_returns_empty_result_until_model_exists(tmp_path):
+    from PIL import Image
+
+    image_path = tmp_path / "screenshot.png"
+    Image.new("RGB", (120, 80), "white").save(image_path)
+
+    result = analyze_image(image_path, model_path=None)
+
+    assert result["model_status"] == "not_loaded"
+    assert result["detections"] == []
+    assert result["image"]["width"] == 120

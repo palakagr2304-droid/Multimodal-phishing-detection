@@ -18,9 +18,12 @@ _DOMAIN_EXTRACTOR = tldextract.TLDExtract(suffix_list_urls=())
 # Add domains here only after verifying that the brand uses them.
 OFFICIAL_DOMAINS: dict[str, tuple[str, ...]] = {
     "google": ("google.com",),
-    "microsoft": ("microsoft.com",),
-    "okta": ("okta.com",),
+    "microsoft": ("microsoft.com", "live.com", "office.com"),
+    "okta": ("okta.com", "okta-emea.com"),
     "paypal": ("paypal.com",),
+    "amazon": ("amazon.com", "amazon.co.uk", "amazon.de", "amazon.in"),
+    "netflix": ("netflix.com",),
+    "apple": ("apple.com", "icloud.com"),
 }
 
 _ACCOUNT_TERMS = re.compile(

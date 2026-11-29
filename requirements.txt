@@ -7,3 +7,5 @@ pytesseract
 requests
 onnxruntime
 tldextract
+ultralytics
+playwright
