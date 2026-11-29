@@ -49,7 +49,7 @@ _KEYWORD_CATALOG: tuple[tuple[str, list[str]], ...] = (
 )
 
 app = FastAPI(
-    title="Phishing Detection Engine API",
+    title="SpoofZero Phishing Detection Engine API",
     description="Multimodal brand spoofing, URL verification, NLP urgency, and AI threat triage API.",
     version="1.0.0",
 )

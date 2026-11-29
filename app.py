@@ -229,12 +229,18 @@ def _call_backend_or_local(
 
 def main() -> None:
     st.set_page_config(
-        page_title="Multimodal Phishing Detection Engine",
+        page_title="SpoofZero — Multimodal Phishing Detection",
         page_icon="🛡️",
         layout="wide",
     )
 
-    st.title("🛡️ Multimodal AI Phishing &\nBrand Spoofing Dashboard")
+    st.title("🛡️ SpoofZero")
+    st.markdown(
+        "<p style='font-size: 1.25rem; font-weight: 600; color: #1e88e5; margin-top: -15px; margin-bottom: 8px;'>"
+        "Multimodal AI Phishing & Brand Spoofing Detection Engine"
+        "</p>",
+        unsafe_allow_html=True,
+    )
     st.caption(
         "Inspect suspicious emails, URLs, and landing-page screenshots using YOLOv8 logo detection, "
         "DistilBERT NLP urgency scoring, and local Ollama threat triage."
