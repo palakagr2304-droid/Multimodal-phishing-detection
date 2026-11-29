@@ -234,22 +234,10 @@ def main() -> None:
         layout="wide",
     )
 
-    st.markdown(
-        """
-        <div style="margin-bottom: 22px;">
-            <div style="font-size: 0.82rem; font-weight: 700; color: #1976d2; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px;">
-                🛡️ Project 21 &bull; Threat Intelligence & Cybersecurity
-            </div>
-            <h1 style="font-size: 2.3rem; font-weight: 800; line-height: 1.22; margin: 0 0 8px 0; letter-spacing: -0.5px;">
-                Multimodal Phishing Detection<br>
-                <span style="color: #1e88e5;">& Brand Spoofing Engine</span>
-            </h1>
-            <p style="font-size: 1.02rem; color: #555; margin: 0; line-height: 1.5;">
-                Tri-vector triage inspecting email text urgency, registered URL domains, and landing-page brand logos.
-            </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
+    st.title("🛡️ Multimodal AI Phishing &\nBrand Spoofing Dashboard")
+    st.caption(
+        "Inspect suspicious emails, URLs, and landing-page screenshots using YOLOv8 logo detection, "
+        "DistilBERT NLP urgency scoring, and local Ollama threat triage."
     )
 
     if "email_input" not in st.session_state:
