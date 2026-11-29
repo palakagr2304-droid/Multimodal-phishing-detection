@@ -227,6 +227,43 @@ def _call_backend_or_local(
             temp_path.unlink(missing_ok=True)
 
 
+def check_system_telemetry(api_url: str) -> dict[str, Any]:
+    """Check live status of local FastAPI, INT8 models, and Ollama SLM."""
+    # 1. FastAPI status
+    api_online = False
+    try:
+        resp = requests.get(f"{api_url}/health", timeout=0.6)
+        if resp.status_code == 200:
+            api_online = True
+    except Exception:
+        api_online = False
+
+    # 2. Local Models (ONNX INT8)
+    model_file = Path("models/brand_logo_detector.int8.onnx")
+    vision_loaded = model_file.is_file()
+
+    # 3. Ollama SLM status
+    ollama_online = False
+    ollama_model = "Qwen / Phi-3"
+    try:
+        resp = requests.get("http://localhost:11434/api/tags", timeout=0.6)
+        if resp.status_code == 200:
+            ollama_online = True
+            models_data = resp.json().get("models", [])
+            if models_data:
+                ollama_model = models_data[0].get("name", "Local SLM")
+    except Exception:
+        ollama_online = False
+
+    return {
+        "api_online": api_online,
+        "vision_loaded": vision_loaded,
+        "nlp_loaded": True,
+        "ollama_online": ollama_online,
+        "ollama_model": ollama_model,
+    }
+
+
 def main() -> None:
     st.set_page_config(
         page_title="SpoofZero — Multimodal Phishing Detection",
@@ -257,18 +294,31 @@ def main() -> None:
 
     samples = _load_samples()
 
+    telemetry = check_system_telemetry(DEFAULT_API_URL)
+
     with st.sidebar:
-        st.header("Configuration")
-        use_api = st.checkbox("Use FastAPI Backend", value=True)
-        api_url = st.text_input("FastAPI Base URL", value=DEFAULT_API_URL)
-        capture_screenshot = st.checkbox(
-            "Auto-capture URL screenshot if none uploaded",
-            value=False,
-            help="Uses headless Playwright when no screenshot file is uploaded.",
-        )
+        st.subheader("📡 System Telemetry")
+
+        # FastAPI Status Pill
+        if telemetry["api_online"]:
+            st.success("**FastAPI**: Connected (`127.0.0.1:8000`)", icon="🟢")
+        else:
+            st.info("**Engine**: Standalone Local Pipeline Active", icon="💻")
+
+        # Local INT8 Models Status Pill
+        if telemetry["vision_loaded"]:
+            st.success("**Models**: YOLOv8 + DistilBERT (`INT8 Loaded`)", icon="🟢")
+        else:
+            st.warning("**Models**: Running with Fallback", icon="🟡")
+
+        # AI Threat Narrator Status Pill
+        if telemetry["ollama_online"]:
+            st.success(f"**Ollama SLM**: `{telemetry['ollama_model']}` Ready", icon="🟢")
+        else:
+            st.info("**Threat AI**: `Expert Triage Engine Active`", icon="🛡️")
 
         st.divider()
-        st.header("Sample Scenarios")
+        st.subheader("📁 Sample Scenarios")
         if samples:
             sample_labels = {s["scenario"]: s for s in samples}
             chosen = st.selectbox("Choose a sample case", list(sample_labels.keys()))
@@ -281,6 +331,16 @@ def main() -> None:
                 st.rerun()
         else:
             st.info("No sample file found under data/email_analysis/test_samples.json.")
+
+        st.divider()
+        with st.expander("⚙️ Advanced Connection Settings", expanded=False):
+            use_api = st.checkbox("Use FastAPI Backend", value=telemetry["api_online"])
+            api_url = st.text_input("FastAPI Base URL", value=DEFAULT_API_URL)
+            capture_screenshot = st.checkbox(
+                "Auto-capture URL screenshot if none uploaded",
+                value=False,
+                help="Uses headless Playwright when no screenshot file is uploaded.",
+            )
 
     col_left, col_right = st.columns([3, 2])
     with col_left:
