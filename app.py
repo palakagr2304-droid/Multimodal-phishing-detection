@@ -1,9 +1,470 @@
+"""Streamlit Security Analyst Dashboard for the Multimodal Phishing Detection Engine (Member 3)."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import html
+import io
+import json
+import os
+import tempfile
+from pathlib import Path
+from typing import Any, Optional
+
+import requests
 import streamlit as st
+from PIL import Image, ImageDraw, ImageFont
 
-st.title("Phishing Detection Engine")
+from backend import (
+    capture_url_screenshot,
+    extract_scam_keywords,
+    resolve_test_samples_path,
+    run_multimodal_pipeline,
+)
 
-email_text = st.text_area("Paste an email or message")
+DEFAULT_API_URL = os.getenv("PHISHING_API_URL", "http://localhost:8000")
 
-st.write("Text entered:")
-st.write(email_text)
+_CATEGORY_STYLES: dict[str, tuple[str, str, str]] = {
+    "urgency": ("#ffcdd2", "#b71c1c", "Urgency"),
+    "harvesting": ("#ffe0b2", "#e65100", "Credential Harvesting"),
+    "authority": ("#e1bee7", "#4a148c", "Authority Impersonation"),
+}
 
+
+def classify_alert_style(risk_level: str, overall_verdict: str) -> dict[str, str]:
+    """Map fusion risk level and verdict to Red (High Risk), Yellow (Suspicious), or Green (Safe)."""
+    level = (risk_level or "").upper()
+    verdict = (overall_verdict or "").upper()
+
+    if level in {"CRITICAL", "HIGH"} or verdict == "PHISHING":
+        return {
+            "tone": "red",
+            "title": f"HIGH RISK — {verdict or 'PHISHING'} ({level or 'HIGH'})",
+            "bg": "#fdecea",
+            "border": "#d32f2f",
+            "text": "#7f1d1d",
+        }
+    if level == "MEDIUM" or verdict == "SUSPICIOUS":
+        return {
+            "tone": "yellow",
+            "title": f"SUSPICIOUS — {verdict or 'SUSPICIOUS'} ({level or 'MEDIUM'})",
+            "bg": "#fff8e1",
+            "border": "#f9a825",
+            "text": "#6d4c00",
+        }
+    return {
+        "tone": "green",
+        "title": f"SAFE — {verdict or 'BENIGN'} ({level or 'LOW'})",
+        "bg": "#e8f5e9",
+        "border": "#2e7d32",
+        "text": "#1b5e20",
+    }
+
+
+def draw_detections_on_image(
+    image: Image.Image,
+    detections: list[dict[str, Any]],
+    domain_match: Optional[bool] = None,
+) -> Image.Image:
+    """Draw YOLOv8 bounding boxes and brand confidence labels onto a copy of the screenshot."""
+    annotated = image.convert("RGB").copy()
+    if not detections:
+        return annotated
+
+    draw = ImageDraw.Draw(annotated)
+    font = ImageFont.load_default()
+    line_width = max(3, min(annotated.size) // 180)
+
+    if domain_match is False:
+        box_color = "#d32f2f"
+    elif domain_match is True:
+        box_color = "#2e7d32"
+    else:
+        box_color = "#ef6c00"
+
+    for det in detections:
+        bbox = det.get("bbox")
+        if not bbox or len(bbox) != 4:
+            continue
+        x1, y1, x2, y2 = [float(v) for v in bbox]
+        brand = det.get("brand_detected", "Brand")
+        conf = det.get("confidence")
+        label = f"{brand} ({conf:.0%})" if isinstance(conf, (int, float)) else str(brand)
+
+        draw.rectangle([x1, y1, x2, y2], outline=box_color, width=line_width)
+
+        text_bbox = draw.textbbox((x1, y1), label, font=font)
+        text_w = text_bbox[2] - text_bbox[0]
+        text_h = text_bbox[3] - text_bbox[1]
+        pad = 4
+        label_top = max(0.0, y1 - text_h - (2 * pad))
+        draw.rectangle(
+            [x1, label_top, x1 + text_w + (2 * pad), label_top + text_h + (2 * pad)],
+            fill=box_color,
+        )
+        draw.text((x1 + pad, label_top + pad), label, fill="#ffffff", font=font)
+
+    return annotated
+
+
+def render_highlighted_email_html(
+    text: str,
+    matched_keywords: Optional[list[dict[str, Any]]] = None,
+) -> str:
+    """Render HTML-safe email text with highlighted social engineering keyword spans."""
+    if not text or not text.strip():
+        return "<em>No email text provided.</em>"
+
+    spans = matched_keywords if matched_keywords is not None else extract_scam_keywords(text)
+    if not spans:
+        return f"<div style='white-space: pre-wrap; line-height: 1.6;'>{html.escape(text)}</div>"
+
+    parts: list[str] = []
+    cursor = 0
+    for span in sorted(spans, key=lambda item: item["start"]):
+        start = max(cursor, int(span["start"]))
+        end = min(len(text), int(span["end"]))
+        if start >= end:
+            continue
+        if start > cursor:
+            parts.append(html.escape(text[cursor:start]))
+
+        category = span.get("category", "urgency")
+        bg_color, fg_color, label = _CATEGORY_STYLES.get(
+            category, ("#ffcdd2", "#b71c1c", "Suspicious")
+        )
+        segment = html.escape(text[start:end])
+        parts.append(
+            f"<mark title='{html.escape(label)}' "
+            f"style='background-color: {bg_color}; color: {fg_color}; "
+            f"padding: 1px 4px; border-radius: 4px; font-weight: 600;'>"
+            f"{segment}</mark>"
+        )
+        cursor = end
+
+    if cursor < len(text):
+        parts.append(html.escape(text[cursor:]))
+
+    return f"<div style='white-space: pre-wrap; line-height: 1.6;'>{''.join(parts)}</div>"
+
+
+def _load_samples() -> list[dict[str, Any]]:
+    samples_path = resolve_test_samples_path()
+    if samples_path is None:
+        return []
+    try:
+        return json.loads(samples_path.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def _call_backend_or_local(
+    *,
+    api_url: str,
+    use_api: bool,
+    email_text: str,
+    url: str,
+    sender_email: str,
+    uploaded_file: Any,
+    capture_screenshot: bool,
+    confidence: float,
+) -> tuple[dict[str, Any], str]:
+    """Send analysis to FastAPI backend or fall back to local pipeline execution."""
+    if use_api:
+        endpoint = f"{api_url.rstrip('/')}/analyze"
+        data = {
+            "email_text": email_text,
+            "url": url,
+            "sender_email": sender_email,
+            "capture_screenshot": str(capture_screenshot).lower(),
+            "confidence": str(confidence),
+        }
+        files = None
+        if uploaded_file is not None:
+            uploaded_file.seek(0)
+            files = {
+                "screenshot": (
+                    uploaded_file.name,
+                    uploaded_file.getvalue(),
+                    uploaded_file.type or "image/png",
+                )
+            }
+        try:
+            response = requests.post(endpoint, data=data, files=files, timeout=30)
+            if response.status_code == 200:
+                return response.json(), f"FastAPI Backend ({endpoint})"
+            raise RuntimeError(f"API error {response.status_code}: {response.text}")
+        except requests.RequestException:
+            pass
+
+    temp_path: Optional[Path] = None
+    captured_b64: Optional[str] = None
+    capture_error: Optional[str] = None
+    try:
+        if uploaded_file is not None:
+            suffix = Path(uploaded_file.name or "upload.png").suffix or ".png"
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp_file:
+                tmp_file.write(uploaded_file.getvalue())
+                temp_path = Path(tmp_file.name)
+        elif capture_screenshot and url.strip():
+            temp_path, capture_error = asyncio.run(capture_url_screenshot(url))
+            if temp_path is not None and temp_path.is_file():
+                captured_b64 = base64.b64encode(temp_path.read_bytes()).decode("ascii")
+
+        result = run_multimodal_pipeline(
+            email_text=email_text,
+            url=url,
+            sender_email=sender_email or None,
+            image_path=temp_path,
+            confidence=confidence,
+            captured_screenshot_base64=captured_b64,
+            capture_error=capture_error,
+        )
+        return result, "Standalone Local Pipeline"
+    finally:
+        if temp_path is not None and temp_path.exists():
+            temp_path.unlink(missing_ok=True)
+
+
+def main() -> None:
+    st.set_page_config(
+        page_title="Multimodal Phishing Detection Engine",
+        page_icon="🛡️",
+        layout="wide",
+    )
+
+    st.title("🛡️ Multimodal AI Phishing & Brand Spoofing Dashboard")
+    st.caption(
+        "Inspect suspicious emails, URLs, and landing-page screenshots using YOLOv8 logo detection, "
+        "DistilBERT NLP urgency scoring, and local Ollama threat triage."
+    )
+
+    if "email_input" not in st.session_state:
+        st.session_state["email_input"] = ""
+    if "url_input" not in st.session_state:
+        st.session_state["url_input"] = ""
+    if "sender_input" not in st.session_state:
+        st.session_state["sender_input"] = ""
+
+    samples = _load_samples()
+
+    with st.sidebar:
+        st.header("Configuration")
+        use_api = st.checkbox("Use FastAPI Backend", value=True)
+        api_url = st.text_input("FastAPI Base URL", value=DEFAULT_API_URL)
+        confidence = st.slider("Logo Detection Confidence", 0.05, 0.95, 0.25, 0.05)
+        capture_screenshot = st.checkbox(
+            "Auto-capture URL screenshot if none uploaded",
+            value=False,
+            help="Uses headless Playwright when no screenshot file is uploaded.",
+        )
+
+        st.divider()
+        st.header("Sample Scenarios")
+        if samples:
+            sample_labels = {s["scenario"]: s for s in samples}
+            chosen = st.selectbox("Choose a sample case", list(sample_labels.keys()))
+            if st.button("Load Selected Sample", use_container_width=True):
+                selected = sample_labels[chosen]
+                st.session_state["email_input"] = selected.get("email_text", "")
+                vision_meta = selected.get("simulated_member1_vision") or {}
+                st.session_state["url_input"] = vision_meta.get("target_url") or ""
+                st.session_state["sender_input"] = ""
+                st.rerun()
+        else:
+            st.info("No sample file found under data/email_analysis/test_samples.json.")
+
+    col_left, col_right = st.columns([3, 2])
+    with col_left:
+        email_text = st.text_area(
+            "Email or Message Text",
+            key="email_input",
+            height=180,
+            placeholder="Paste the suspicious email or message content here...",
+        )
+        sub_col1, sub_col2 = st.columns(2)
+        with sub_col1:
+            url = st.text_input(
+                "Suspicious URL",
+                key="url_input",
+                placeholder="https://example-login-verify.com/auth",
+            )
+        with sub_col2:
+            sender_email = st.text_input(
+                "Sender Email (Optional)",
+                key="sender_input",
+                placeholder="security-alert@example.com",
+            )
+
+    with col_right:
+        uploaded_file = st.file_uploader(
+            "Upload Webpage Screenshot",
+            type=["png", "jpg", "jpeg", "webp", "bmp"],
+            help="Upload a landing-page screenshot for YOLOv8 brand logo detection.",
+        )
+        if uploaded_file is not None:
+            st.image(uploaded_file, caption="Uploaded Screenshot Preview", use_container_width=True)
+
+    analyze_clicked = st.button("Analyze Threat", type="primary", use_container_width=True)
+
+    if analyze_clicked:
+        if not email_text.strip() and not url.strip() and uploaded_file is None:
+            st.warning("Please enter email text, a URL, or upload a webpage screenshot to analyze.")
+        else:
+            with st.spinner("Running multimodal vision, URL, NLP, and AI fusion pipeline..."):
+                try:
+                    result, execution_mode = _call_backend_or_local(
+                        api_url=api_url,
+                        use_api=use_api,
+                        email_text=email_text,
+                        url=url,
+                        sender_email=sender_email,
+                        uploaded_file=uploaded_file,
+                        capture_screenshot=capture_screenshot,
+                        confidence=confidence,
+                    )
+                    st.session_state["last_result"] = result
+                    st.session_state["last_mode"] = execution_mode
+                    st.session_state["last_email"] = email_text
+                    st.session_state["last_image_bytes"] = (
+                        uploaded_file.getvalue() if uploaded_file is not None else None
+                    )
+                except Exception as exc:
+                    st.error(f"Analysis failed: {exc}")
+
+    result = st.session_state.get("last_result")
+    if not result:
+        return
+
+    st.divider()
+    st.caption(f"Execution source: {st.session_state.get('last_mode', 'Unknown')}")
+
+    # 1. Ollama AI Threat Report Alert Box (Red = High Risk, Yellow = Suspicious, Green = Safe)
+    alert_style = classify_alert_style(
+        result.get("risk_level", ""), result.get("overall_verdict", "")
+    )
+    st.markdown(
+        f"""
+        <div style="
+            background-color: {alert_style['bg']};
+            border-left: 6px solid {alert_style['border']};
+            color: {alert_style['text']};
+            padding: 16px 20px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+        ">
+            <div style="font-size: 1.15rem; font-weight: 700; margin-bottom: 6px;">
+                {html.escape(alert_style['title'])}
+            </div>
+            <div style="font-size: 1rem; line-height: 1.55;">
+                {html.escape(result.get('threat_summary', ''))}
+            </div>
+            <div style="font-size: 0.85rem; margin-top: 8px; opacity: 0.85;">
+                AI Triage Engine: <code>{html.escape(str(result.get('ai_engine', 'unknown')))}</code>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    # Top Summary Metrics
+    vision = result.get("vision") or {}
+    url_info = result.get("url_analysis") or {}
+    email_info = result.get("email_analysis") or {}
+
+    m1, m2, m3, m4 = st.columns(4)
+    brand = result.get("brand_detected")
+    conf = vision.get("confidence")
+    m1.metric(
+        "Detected Brand Logo",
+        brand if brand else "None",
+        f"{conf:.0%} conf" if isinstance(conf, (int, float)) else None,
+    )
+    domain_match = result.get("domain_match")
+    domain_label = (
+        "Authentic Match"
+        if domain_match is True
+        else ("Spoofed Mismatch" if domain_match is False else "Not Compared")
+    )
+    m2.metric("Domain Check", domain_label, url_info.get("registered_domain") or "No domain")
+    urgency_score = float(result.get("urgency_score", 0.0))
+    m3.metric("NLP Urgency Score", f"{urgency_score:.0%}", "Phishing Text" if result.get("is_phishing_text") else "Benign Text")
+    m4.metric("URL Risk Score", f"{url_info.get('score', 0)} / 100")
+
+    # 2. Visual Brand Detection (YOLOv8 Bounding Box) & NLP Urgency / Keywords
+    viz_col, nlp_col = st.columns(2)
+
+    with viz_col:
+        st.subheader("🔍 Visual Brand Detection (YOLOv8)")
+        raw_image_bytes = st.session_state.get("last_image_bytes")
+        if raw_image_bytes is None and vision.get("captured_screenshot_base64"):
+            raw_image_bytes = base64.b64decode(vision["captured_screenshot_base64"])
+
+        if raw_image_bytes is not None:
+            pil_image = Image.open(io.BytesIO(raw_image_bytes))
+            detections = vision.get("detections") or []
+            annotated = draw_detections_on_image(
+                pil_image, detections, domain_match=result.get("domain_match")
+            )
+            st.image(
+                annotated,
+                caption=(
+                    f"YOLOv8 Detections ({len(detections)} found)"
+                    if detections
+                    else "No brand logo detected above threshold"
+                ),
+                use_container_width=True,
+            )
+            if detections:
+                st.dataframe(detections, use_container_width=True)
+        else:
+            if vision.get("capture_error"):
+                st.warning(f"Screenshot unavailable: {vision['capture_error']}")
+            else:
+                st.info("Upload a webpage screenshot (or enable auto-capture) to see YOLOv8 logo bounding boxes.")
+
+    with nlp_col:
+        st.subheader("🧠 NLP Urgency Meter & Scam Keywords")
+        st.progress(min(1.0, max(0.0, urgency_score)), text=f"Urgency Score: {urgency_score:.2f} / 1.00")
+
+        cues = email_info.get("detected_cues") or []
+        latency = email_info.get("latency_ms")
+        meta_parts = []
+        if latency is not None:
+            meta_parts.append(f"Inference latency: **{latency} ms**")
+        if cues:
+            meta_parts.append("Cues: " + ", ".join(f"`{c}`" for c in sorted(cues)))
+        if meta_parts:
+            st.markdown(" | ".join(meta_parts))
+
+        st.markdown("**Highlighted Email Text**")
+        st.caption("Legend: Red = Urgency | Orange = Credential Harvesting | Purple = Authority Impersonation")
+        highlighted_html = render_highlighted_email_html(
+            st.session_state.get("last_email", ""),
+            email_info.get("matched_keywords"),
+        )
+        st.markdown(
+            f"<div style='border: 1px solid #ddd; border-radius: 8px; padding: 12px; background: #fafafa;'>{highlighted_html}</div>",
+            unsafe_allow_html=True,
+        )
+
+    # 3. URL & Domain Verification Details
+    with st.expander("🌐 URL & Domain Verification Details", expanded=True):
+        u1, u2, u3 = st.columns(3)
+        u1.write(f"**Hostname:** `{url_info.get('hostname') or 'N/A'}`")
+        u2.write(f"**Registered Domain:** `{url_info.get('registered_domain') or 'N/A'}`")
+        official = url_info.get("official_domains") or []
+        u3.write(f"**Official Brand Domains:** `{', '.join(official) if official else 'N/A'}`")
+
+        indicators = url_info.get("indicators") or []
+        if indicators:
+            st.markdown("**Triggered URL Indicators:**")
+            for item in indicators:
+                st.markdown(f"- {item}")
+        if url_info.get("explanation"):
+            st.caption(url_info["explanation"])
+
+
+if __name__ == "__main__":
+    main()

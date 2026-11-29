@@ -195,5 +195,164 @@ def test_end_to_end_multimodal_integration():
     assert "PayPal" in handoff["threat_summary"]
 
 
+# =====================================================================
+# Member 3 Tests: FastAPI Backend & Streamlit Dashboard Helpers
+# =====================================================================
+
+def test_health_and_samples_endpoints():
+    from fastapi.testclient import TestClient
+    from backend import app
+
+    client = TestClient(app)
+
+    health_resp = client.get("/health")
+    assert health_resp.status_code == 200
+    assert health_resp.json()["status"] == "ok"
+
+    samples_resp = client.get("/samples")
+    assert samples_resp.status_code == 200
+    assert isinstance(samples_resp.json(), list)
+    assert len(samples_resp.json()) >= 6
+
+
+def test_analyze_endpoint_rejects_empty_payload():
+    from fastapi.testclient import TestClient
+    from backend import app
+
+    client = TestClient(app)
+    response = client.post("/analyze", data={"email_text": "   ", "url": ""})
+    assert response.status_code == 400
+
+
+def test_analyze_endpoint_phishing_with_screenshot(tmp_path):
+    import io
+    from fastapi.testclient import TestClient
+    from backend import app
+
+    buf = io.BytesIO()
+    Image.new("RGB", (160, 90), "white").save(buf, format="PNG")
+    buf.seek(0)
+
+    client = TestClient(app)
+    response = client.post(
+        "/analyze",
+        data={
+            "email_text": (
+                "URGENT: Your Microsoft 365 account will be suspended within 24 hours. "
+                "Immediate action required: verify your credentials now."
+            ),
+            "url": "https://microsoft-login-verify.com/auth",
+            "sender_email": "alerts@microsoft-login-verify.com",
+        },
+        files={"screenshot": ("landing.png", buf, "image/png")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["overall_verdict"] == "PHISHING"
+    assert payload["risk_level"] in {"HIGH", "CRITICAL"}
+    assert payload["is_phishing_text"] is True
+    assert payload["urgency_score"] >= 0.70
+    assert payload["vision"]["image"]["width"] == 160
+    assert payload["url_analysis"]["registered_domain"] == "microsoft-login-verify.com"
+    assert len(payload["email_analysis"]["matched_keywords"]) >= 1
+    assert payload["threat_summary"]
+
+
+def test_analyze_endpoint_with_mocked_brand_spoofing(monkeypatch):
+    import io
+    from fastapi.testclient import TestClient
+    import backend
+
+    def fake_analyze_image(image_path, *, confidence=0.25):
+        return {
+            "brand_detected": "Microsoft",
+            "confidence": 0.94,
+            "bbox": [10.0, 20.0, 110.0, 60.0],
+            "detections": [
+                {
+                    "brand_detected": "Microsoft",
+                    "confidence": 0.94,
+                    "bbox": [10.0, 20.0, 110.0, 60.0],
+                    "class_id": 1,
+                }
+            ],
+            "classes": ["Google", "Microsoft"],
+            "image": {"width": 160, "height": 90, "format": "PNG", "mode": "RGB"},
+            "model_path": "models/brand_logo_detector.int8.onnx",
+            "model_status": "ready",
+        }
+
+    monkeypatch.setattr(backend, "analyze_image", fake_analyze_image)
+
+    buf = io.BytesIO()
+    Image.new("RGB", (160, 90), "white").save(buf, format="PNG")
+    buf.seek(0)
+
+    client = TestClient(backend.app)
+    response = client.post(
+        "/analyze",
+        data={
+            "email_text": "URGENT: Verify your password immediately or account will be locked.",
+            "url": "https://micros0ft-login-verify.com/auth",
+        },
+        files={"screenshot": ("spoof.png", buf, "image/png")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["brand_detected"] == "Microsoft"
+    assert payload["domain_match"] is False
+    assert payload["risk_level"] == "CRITICAL"
+    assert payload["overall_verdict"] == "PHISHING"
+
+
+def test_analyze_endpoint_benign_submission():
+    from fastapi.testclient import TestClient
+    from backend import app
+
+    client = TestClient(app)
+    response = client.post(
+        "/analyze",
+        data={
+            "email_text": "Hi team, sharing notes from our weekly engineering sync. Have a great week!",
+            "url": "https://www.python.org/blogs",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["overall_verdict"] == "BENIGN"
+    assert payload["risk_level"] == "LOW"
+    assert payload["is_phishing_text"] is False
+
+
+def test_dashboard_helpers_alert_bbox_and_highlighting():
+    from app import (
+        classify_alert_style,
+        draw_detections_on_image,
+        render_highlighted_email_html,
+    )
+
+    assert classify_alert_style("CRITICAL", "PHISHING")["tone"] == "red"
+    assert classify_alert_style("MEDIUM", "SUSPICIOUS")["tone"] == "yellow"
+    assert classify_alert_style("LOW", "BENIGN")["tone"] == "green"
+
+    base_img = Image.new("RGB", (200, 120), "white")
+    annotated = draw_detections_on_image(
+        base_img,
+        [{"brand_detected": "Microsoft", "confidence": 0.92, "bbox": [20, 20, 120, 80]}],
+        domain_match=False,
+    )
+    assert annotated.size == (200, 120)
+    assert annotated.tobytes() != base_img.tobytes()
+
+    html_out = render_highlighted_email_html(
+        "URGENT <script>alert(1)</script>: verify your password within 24 hours."
+    )
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_out
+    assert "<mark " in html_out
+
+
 if __name__ == "__main__":
     unittest.main()
