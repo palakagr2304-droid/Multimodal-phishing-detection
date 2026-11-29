@@ -24,7 +24,7 @@ An applied AI cybersecurity prototype (**Domain 3: Cybersecurity & Threat Intell
 
 ## Member 1 implementation status
 
-The visual pipeline is implemented in `modules/image_analyzer.py` and `modules/url_analyzer.py`. Dataset preparation and training are handled by `scripts/prepare_logodet_dataset.py`, `scripts/generate_synthetic_logo_data.py`, and `scripts/train_logo_detector.py`. The trained ONNX model is stored locally under `models/` and is intentionally not committed to Git.
+The visual pipeline is implemented in `modules/image_analyzer.py` and `modules/url_analyzer.py`. Dataset preparation and training are handled by `scripts/prepare_logodet_dataset.py`, `scripts/generate_synthetic_logo_data.py`, and `scripts/train_logo_detector.py`. The lightweight INT8 runtime model is committed under `models/`; the larger FP32 export and training artifacts remain local and ignored.
 
 ## Repository Structure
 
@@ -38,7 +38,7 @@ phishing-detection-engine/
 │   └── fusion_engine.py    # Multimodal score fusion + Ollama SLM threat narrator
 ├── tests/
 │   └── test_modules.py     # Unit and integration tests for all modules
-├── models/                 # Local quantized .onnx model weights (ignored by Git)
+├── models/                 # Shared INT8 runtime model; larger training artifacts are ignored
 ├── backend.py              # FastAPI inference server
 ├── app.py                  # Streamlit security analyst dashboard
 ├── requirements.txt        # Python dependencies

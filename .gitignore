@@ -6,6 +6,8 @@ __pycache__/
 # Trained models and datasets
 models/*.onnx
 models/*.pt
+# The lightweight runtime model is shared with teammates.
+!models/brand_logo_detector.int8.onnx
 data/LogoDet-3K.zip
 data/brand_logos/images/
 data/brand_logos/labels/
