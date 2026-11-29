@@ -255,7 +255,6 @@ def main() -> None:
         st.header("Configuration")
         use_api = st.checkbox("Use FastAPI Backend", value=True)
         api_url = st.text_input("FastAPI Base URL", value=DEFAULT_API_URL)
-        confidence = st.slider("Logo Detection Confidence", 0.05, 0.95, 0.25, 0.05)
         capture_screenshot = st.checkbox(
             "Auto-capture URL screenshot if none uploaded",
             value=False,
@@ -308,6 +307,24 @@ def main() -> None:
         )
         if uploaded_file is not None:
             st.image(uploaded_file, caption="Uploaded Screenshot Preview", use_container_width=True)
+
+        confidence_pct = st.slider(
+            "🎯 Logo Detection Sensitivity",
+            min_value=5,
+            max_value=95,
+            value=25,
+            step=5,
+            format="%d%%",
+            help="Minimum AI certainty required to detect a brand logo. Lower values catch faint/small logos; higher values prevent false alarms.",
+        )
+        confidence = round(confidence_pct / 100.0, 2)
+
+        if confidence <= 0.15:
+            st.caption("🔍 **High Sensitivity Mode**: Catches small, blurry, or low-res logos.")
+        elif confidence >= 0.60:
+            st.caption("🛡️ **Strict Mode**: Only flags high-confidence official brand logos.")
+        else:
+            st.caption("⚖️ **Balanced Mode (Recommended)**: Standard 25% threshold for web pages.")
 
     def reset_inputs() -> None:
         st.session_state["email_input"] = ""
