@@ -1,17 +1,108 @@
-
 """
 Unit and Integration Tests for Multimodal Phishing Detection Engine.
-Member 2 Test Suite: NLP Classifier & AI Fusion Narrator.
+Covers Member 1 (URL & Image Analyzers) and Member 2 (Email NLP Classifier & AI Fusion Engine).
 """
 
+import unittest
 import pytest
+from PIL import Image
+
+from modules.url_analyzer import analyze_url
+from modules.image_analyzer import analyze_image, load_class_names
 from modules.email_analyzer import EmailAnalyzer, analyze_email_text
 from modules.fusion_engine import FusionEngine, generate_threat_report
 
 
+# =====================================================================
+# Member 1 Tests: URL & Brand Logo Analyzers
+# =====================================================================
+
+class URLAnalyzerTests(unittest.TestCase):
+    def test_google_subdomain_matches(self):
+        result = analyze_url("https://accounts.google.com/login", "Google")
+        self.assertEqual(result["registered_domain"], "google.com")
+        self.assertIs(result["domain_match"], True)
+
+    def test_lookalike_domain_does_not_match(self):
+        result = analyze_url("https://google.com.evil.com/login", "Google")
+        self.assertEqual(result["registered_domain"], "evil.com")
+        self.assertIs(result["domain_match"], False)
+
+    def test_hostname_without_scheme(self):
+        result = analyze_url("login.example.co.uk")
+        self.assertEqual(result["registered_domain"], "example.co.uk")
+        self.assertIsNone(result["domain_match"])
+
+    def test_unknown_brand_is_not_compared(self):
+        result = analyze_url("https://example.com", "Acme")
+        self.assertIsNone(result["domain_match"])
+        self.assertEqual(result["official_domains"], [])
+
+    def test_empty_input_is_handled(self):
+        result = analyze_url("")
+        self.assertIn("No URL string supplied", result["indicators"])
+
+    def test_malformed_ipv6_url_is_handled(self):
+        result = analyze_url("http://[::1", "Google")
+        self.assertIsNone(result["domain_match"])
+        self.assertIn("Could not parse a hostname", result["indicators"])
+
+
+def test_url_analysis_does_not_need_network_access():
+    result = analyze_url("https://login.microsoft.com/account")
+    assert result["hostname"] == "login.microsoft.com"
+
+
+def test_registered_domain_is_extracted():
+    result = analyze_url("https://login.microsoft.com/account")
+    assert result["registered_domain"] == "microsoft.com"
+
+
+def test_domain_mismatch_for_spoofed_brand():
+    match = analyze_url("https://microsoft.com/login", "Microsoft")
+    mismatch = analyze_url("https://microsoft-login-verify.com", "Microsoft")
+    assert match["domain_match"] is True
+    assert mismatch["domain_match"] is False
+
+
+def test_analyze_url_handoff_shape():
+    result = analyze_url("https://microsoft-login-verify.com", "Microsoft")
+    assert result["detected_brand"] == "Microsoft"
+    assert result["hostname"] == "microsoft-login-verify.com"
+    assert result["registered_domain"] == "microsoft-login-verify.com"
+    assert result["domain_match"] is False
+    assert "does not match" in result["indicators"][0]
+
+
+def test_logo_classes_are_loaded_in_order():
+    assert load_class_names() == [
+        "Google",
+        "Microsoft",
+        "Okta",
+        "PayPal",
+        "Amazon",
+        "Netflix",
+        "Apple",
+    ]
+
+
+def test_image_analyzer_returns_empty_result_until_model_exists(tmp_path):
+    image_path = tmp_path / "screenshot.png"
+    Image.new("RGB", (120, 80), "white").save(image_path)
+
+    result = analyze_image(image_path, model_path=None)
+
+    assert result["model_status"] == "not_loaded"
+    assert result["detections"] == []
+    assert result["image"]["width"] == 120
+
+
+# =====================================================================
+# Member 2 Tests: Email NLP Urgency & Fusion Engine
+# =====================================================================
+
 def test_email_analyzer_phishing_detection():
     analyzer = EmailAnalyzer()
-    # Warmup inference
     analyzer.analyze_email("Warmup test input.")
 
     sample_phishing = (
@@ -40,8 +131,6 @@ def test_email_analyzer_benign_text():
 
 def test_fusion_engine_brand_spoofing_threat():
     fusion = FusionEngine()
-    # Telemetry corresponding to user's specification:
-    # brand_detected: "Microsoft", domain_match: False, urgency_score: 0.94
     report = fusion.fuse_and_explain(
         brand_detected="Microsoft",
         domain_match=False,
@@ -50,7 +139,6 @@ def test_fusion_engine_brand_spoofing_threat():
         target_url="https://login-microsoft-security-notice.com/auth"
     )
 
-    # Check required handoff keys
     assert "is_phishing_text" in report
     assert "urgency_score" in report
     assert "threat_summary" in report
@@ -60,7 +148,7 @@ def test_fusion_engine_brand_spoofing_threat():
     assert report["risk_level"] == "CRITICAL"
     assert report["overall_verdict"] == "PHISHING"
     assert "Microsoft" in report["threat_summary"]
-    assert len(report["threat_summary"].split(".")) >= 3  # 3-4 sentence explanation
+    assert len(report["threat_summary"].split(".")) >= 3
 
 
 def test_fusion_engine_benign_case():
@@ -78,23 +166,34 @@ def test_fusion_engine_benign_case():
     assert report["overall_verdict"] == "BENIGN"
 
 
-def test_end_to_end_member2_pipeline():
-    """End-to-end test connecting email analyzer directly into fusion engine."""
-    email_text = "Security Alert: Suspicious login activity detected on your PayPal account. Act now within 24 hours to verify identity."
+def test_end_to_end_multimodal_integration():
+    """End-to-end test connecting all modules: Member 1 URL + Member 2 Email + Fusion."""
+    email_text = (
+        "Security Alert: Suspicious login activity detected on your PayPal account. "
+        "Act now within 24 hours to verify identity."
+    )
     nlp_result = analyze_email_text(email_text)
 
-    # Simulate Member 1 output
-    simulated_vision_brand = "PayPal"
-    simulated_domain_match = False
+    # Member 1 URL analysis on spoofed PayPal link
+    url_result = analyze_url("https://paypal-verify-alert.com/login", detected_brand="PayPal")
 
+    # Multimodal Threat Report handoff
     handoff = generate_threat_report(
-        brand_detected=simulated_vision_brand,
-        domain_match=simulated_domain_match,
+        brand_detected=url_result["detected_brand"],
+        domain_match=url_result["domain_match"],
         urgency_score=nlp_result["urgency_score"],
-        is_phishing_text=nlp_result["is_phishing_text"]
+        is_phishing_text=nlp_result["is_phishing_text"],
+        target_url=url_result["url"]
     )
 
     assert handoff["is_phishing_text"] is True
     assert handoff["urgency_score"] >= 0.70
+    assert handoff["domain_match"] is False
+    assert handoff["risk_level"] == "CRITICAL"
+    assert handoff["overall_verdict"] == "PHISHING"
     assert "threat_summary" in handoff
     assert "PayPal" in handoff["threat_summary"]
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,3 @@
-.agents/
-.claude/
 .venv/
 __pycache__/
 .pytest_cache/
@@ -8,7 +6,18 @@ __pycache__/
 models/*.onnx
 models/*.pt
 
+# The lightweight runtime model is shared with teammates
+!models/brand_logo_detector.int8.onnx
+
 # Allow benchmark test samples and evaluation report
 !data/
 !data/test_samples.json
 !data/evaluation_results.json
+
+# Heavy datasets and local artifacts
+data/LogoDet-3K.zip
+data/brand_logos/images/
+data/brand_logos/labels/
+data/real_webpages/
+runs/
+yolov8n.pt

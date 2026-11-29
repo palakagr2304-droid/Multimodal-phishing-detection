@@ -1,0 +1,7 @@
+Google
+Microsoft
+Okta
+PayPal
+Amazon
+Netflix
+Apple

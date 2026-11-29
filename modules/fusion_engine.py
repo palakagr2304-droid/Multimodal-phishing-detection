@@ -223,6 +223,8 @@ class FusionEngine:
         return {
             "is_phishing_text": bool(is_phishing_text),
             "urgency_score": round(float(urgency_score), 2),
+            "brand_detected": brand_detected,
+            "domain_match": domain_match,
             "threat_summary": threat_summary,
             "overall_verdict": verdict,
             "risk_level": risk_level,
