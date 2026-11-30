@@ -335,6 +335,9 @@ def test_dashboard_helpers_alert_bbox_and_highlighting():
     )
 
     assert classify_alert_style("CRITICAL", "PHISHING")["tone"] == "red"
+    portal_alert = classify_alert_style("HIGH", "SUSPICIOUS", unverified_login_portal=True)
+    assert portal_alert["tone"] == "red"
+    assert "Unverified Credential Harvesting Portal" in portal_alert["title"]
     assert classify_alert_style("MEDIUM", "SUSPICIOUS")["tone"] == "yellow"
     assert classify_alert_style("LOW", "BENIGN")["tone"] == "green"
 
@@ -352,6 +355,89 @@ def test_dashboard_helpers_alert_bbox_and_highlighting():
     )
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_out
     assert "<mark " in html_out
+
+
+def test_unverified_login_portal_visual_rule(monkeypatch):
+    import io
+    from fastapi.testclient import TestClient
+    import backend
+
+    def fake_no_logo_detected(image_path, *, confidence=0.25):
+        return {
+            "brand_detected": None,
+            "confidence": None,
+            "bbox": None,
+            "detections": [],
+            "classes": ["Google", "Microsoft", "Okta", "PayPal", "Amazon", "Netflix", "Apple"],
+            "image": {"width": 160, "height": 90, "format": "PNG", "mode": "RGB"},
+            "model_path": "models/brand_logo_detector.int8.onnx",
+            "model_status": "ready",
+        }
+
+    monkeypatch.setattr(backend, "analyze_image", fake_no_logo_detected)
+
+    buf = io.BytesIO()
+    Image.new("RGB", (160, 90), "white").save(buf, format="PNG")
+    buf.seek(0)
+
+    client = TestClient(backend.app)
+    response = client.post(
+        "/analyze",
+        data={
+            "email_text": "",
+            "url": "https://nexapay-portal.com/login",
+        },
+        files={"screenshot": ("nexapay.png", buf, "image/png")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["brand_detected"] is None
+    assert payload["unverified_login_portal"] is True
+    assert payload["risk_level"] == "HIGH"
+    assert payload["overall_verdict"] in {"SUSPICIOUS", "PHISHING"}
+    assert "A login portal screenshot was submitted for an unverified domain." in payload["url_analysis"]["indicators"]
+    assert "A login portal screenshot was submitted for an unverified domain" in payload["threat_summary"]
+
+
+def test_official_login_url_does_not_trigger_unverified_portal(monkeypatch):
+    import io
+    from fastapi.testclient import TestClient
+    import backend
+
+    def fake_no_logo_detected(image_path, *, confidence=0.25):
+        return {
+            "brand_detected": None,
+            "confidence": None,
+            "bbox": None,
+            "detections": [],
+            "classes": ["Google", "Microsoft"],
+            "image": {"width": 160, "height": 90, "format": "PNG", "mode": "RGB"},
+            "model_path": "models/brand_logo_detector.int8.onnx",
+            "model_status": "ready",
+        }
+
+    monkeypatch.setattr(backend, "analyze_image", fake_no_logo_detected)
+
+    buf = io.BytesIO()
+    Image.new("RGB", (160, 90), "white").save(buf, format="PNG")
+    buf.seek(0)
+
+    client = TestClient(backend.app)
+    response = client.post(
+        "/analyze",
+        data={
+            "email_text": "",
+            "url": "https://accounts.google.com/login",
+        },
+        files={"screenshot": ("google.png", buf, "image/png")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["unverified_login_portal"] is False
+    assert payload["risk_level"] == "LOW"
+    assert payload["overall_verdict"] == "BENIGN"
 
 
 if __name__ == "__main__":

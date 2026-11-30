@@ -32,15 +32,24 @@ _CATEGORY_STYLES: dict[str, tuple[str, str, str]] = {
 }
 
 
-def classify_alert_style(risk_level: str, overall_verdict: str) -> dict[str, str]:
+def classify_alert_style(
+    risk_level: str,
+    overall_verdict: str,
+    unverified_login_portal: bool = False,
+) -> dict[str, str]:
     """Map fusion risk level and verdict to Red (High Risk), Yellow (Suspicious), or Green (Safe)."""
     level = (risk_level or "").upper()
     verdict = (overall_verdict or "").upper()
 
     if level in {"CRITICAL", "HIGH"} or verdict == "PHISHING":
+        title = (
+            f"HIGH RISK — Unverified Credential Harvesting Portal ({verdict or 'SUSPICIOUS'})"
+            if unverified_login_portal
+            else f"HIGH RISK — {verdict or 'PHISHING'} ({level or 'HIGH'})"
+        )
         return {
             "tone": "red",
-            "title": f"HIGH RISK — {verdict or 'PHISHING'} ({level or 'HIGH'})",
+            "title": title,
             "bg": "#fdecea",
             "border": "#d32f2f",
             "text": "#7f1d1d",
@@ -441,8 +450,11 @@ def main() -> None:
     st.caption(f"Execution source: {st.session_state.get('last_mode', 'Unknown')}")
 
     # 1. Ollama AI Threat Report Alert Box (Red = High Risk, Yellow = Suspicious, Green = Safe)
+    unverified_portal = bool(result.get("unverified_login_portal", False))
     alert_style = classify_alert_style(
-        result.get("risk_level", ""), result.get("overall_verdict", "")
+        result.get("risk_level", ""),
+        result.get("overall_verdict", ""),
+        unverified_login_portal=unverified_portal,
     )
     st.markdown(
         f"""
@@ -476,11 +488,16 @@ def main() -> None:
     m1, m2, m3, m4 = st.columns(4)
     brand = result.get("brand_detected")
     conf = vision.get("confidence")
-    m1.metric(
-        "Detected Brand Logo",
-        brand if brand else "None",
-        f"{conf:.0%} conf" if isinstance(conf, (int, float)) else None,
-    )
+    if brand:
+        brand_value = brand
+        brand_delta = f"{conf:.0%} conf" if isinstance(conf, (int, float)) else None
+    elif unverified_portal:
+        brand_value = "Unverified Portal"
+        brand_delta = "Auth URL + Screenshot"
+    else:
+        brand_value = "None"
+        brand_delta = None
+    m1.metric("Detected Brand Logo", brand_value, brand_delta)
     domain_match = result.get("domain_match")
     domain_label = (
         "Authentic Match"
@@ -518,6 +535,11 @@ def main() -> None:
             )
             if detections:
                 st.dataframe(detections, use_container_width=True)
+            elif unverified_portal:
+                st.warning(
+                    "⚠️ **Unverified Credential Harvesting Portal**: A login portal screenshot was submitted "
+                    "for an unverified domain (no known big-tech logo matched)."
+                )
         else:
             if vision.get("capture_error"):
                 st.warning(f"Screenshot unavailable: {vision['capture_error']}")

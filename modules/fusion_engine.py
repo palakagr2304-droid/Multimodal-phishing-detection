@@ -15,6 +15,25 @@ import json
 from typing import Dict, Any, Optional, List
 import requests
 
+from modules.url_analyzer import OFFICIAL_DOMAINS
+
+_VERIFIED_OFFICIAL_DOMAINS = {
+    domain for domains in OFFICIAL_DOMAINS.values() for domain in domains
+}
+_LOGIN_PORTAL_URL_TERMS = (
+    "login",
+    "log-in",
+    "signin",
+    "sign-in",
+    "verify",
+    "secure",
+    "update",
+    "account",
+    "password",
+    "auth",
+    "portal",
+)
+
 
 class FusionEngine:
     """
@@ -51,6 +70,7 @@ class FusionEngine:
         is_phishing_text: bool,
         sender_email: Optional[str] = None,
         target_url: Optional[str] = None,
+        is_unverified_login_portal: bool = False,
     ) -> str:
         """Constructs an instruction prompt for the local SLM."""
         brand_str = brand_detected if brand_detected else "Unknown / None"
@@ -69,6 +89,11 @@ class FusionEngine:
             f"- NLP Phishing Intent: {'High Phishing Probability' if is_phishing_text else 'Low / Benign'}\n"
         )
 
+        if is_unverified_login_portal:
+            prompt += (
+                "- Visual Portal Signal: A login portal screenshot was submitted for an unverified domain "
+                "(possible unknown-brand credential harvesting portal).\n"
+            )
         if sender_email:
             prompt += f"- Sender Header: {sender_email}\n"
         if target_url:
@@ -112,6 +137,7 @@ class FusionEngine:
         target_url: Optional[str] = None,
         is_suspicious_url: bool = False,
         is_high_risk_url: bool = False,
+        is_unverified_login_portal: bool = False,
     ) -> str:
         """
         Expert cybersecurity triage generator used when Ollama is unavailable.
@@ -128,6 +154,11 @@ class FusionEngine:
         elif brand_detected and domain_match is True:
             sentences.append(
                 f"The communication references {brand_name} and directs to an authenticated official domain."
+            )
+        elif is_unverified_login_portal:
+            sentences.append(
+                "Unverified Credential Harvesting Portal: A login portal screenshot was submitted for an unverified domain. "
+                "Even though no known big-tech brand logo matched, pairing a webpage screenshot with an authentication URL indicates a potential unknown-brand credential harvesting site."
             )
         elif is_suspicious_url and target_url:
             sentences.append(
@@ -151,12 +182,18 @@ class FusionEngine:
             sentences.append(
                 "The message contains social engineering cues designed to solicit user interaction without typical enterprise safeguards."
             )
-        elif not is_suspicious_url and not (domain_match is False):
+        elif not is_suspicious_url and not (domain_match is False) and not is_unverified_login_portal:
             sentences.append(
                 "The message and destination structure align with expected standard communication patterns."
             )
 
-        if (domain_match is False and brand_detected) or is_phishing_text or urgency_score >= 0.65 or is_high_risk_url:
+        if (
+            (domain_match is False and brand_detected)
+            or is_phishing_text
+            or urgency_score >= 0.65
+            or is_high_risk_url
+            or is_unverified_login_portal
+        ):
             sentences.append(
                 "Users should not enter credentials or follow embedded links, as this pattern strongly corresponds to a credential harvesting attack."
             )
@@ -181,6 +218,8 @@ class FusionEngine:
         target_url: Optional[str] = None,
         url_score: float = 0.0,
         url_indicators: Optional[List[str]] = None,
+        has_screenshot: bool = False,
+        registered_domain: Optional[str] = None,
     ) -> Dict[str, Any]:
         """
         Multimodal Fusion and AI Threat Triage.
@@ -194,6 +233,8 @@ class FusionEngine:
             target_url: Optional embedded link / landing page URL.
             url_score: Member 1's URL risk heuristic score (0 - 100).
             url_indicators: List of suspicious URL structural red flags.
+            has_screenshot: True when a webpage screenshot was provided for visual inspection.
+            registered_domain: Optional registered domain extracted by URL analyzer.
 
         Returns:
             Dict matching team handoff contract
@@ -206,17 +247,27 @@ class FusionEngine:
         is_high_risk_url = url_score >= 45.0
         is_suspicious_url = url_score >= 25.0
 
+        has_auth_terms = False
         if target_url:
             t_url = target_url.lower()
             has_http = t_url.startswith("http://")
-            has_auth_terms = any(
-                k in t_url
-                for k in ["login", "signin", "verify", "secure", "update", "account", "password"]
-            )
+            has_auth_terms = any(k in t_url for k in _LOGIN_PORTAL_URL_TERMS)
             if has_http and has_auth_terms:
                 is_suspicious_url = True
             if t_url.count("-") >= 3 and has_auth_terms:
                 is_high_risk_url = True
+
+        # Unverified Login Portal Visual Rule:
+        # A screenshot without a recognized official logo paired with an unverified authentication URL
+        domain_key = (registered_domain or "").strip().casefold()
+        is_known_official_domain = domain_key in _VERIFIED_OFFICIAL_DOMAINS
+        is_unverified_login_portal = bool(
+            has_screenshot
+            and brand_detected is None
+            and target_url
+            and has_auth_terms
+            and not is_known_official_domain
+        )
 
         if is_spoofed_brand and (is_high_urgency or is_suspicious_url):
             risk_level = "CRITICAL"
@@ -224,6 +275,9 @@ class FusionEngine:
         elif is_spoofed_brand or is_high_urgency or is_high_risk_url:
             risk_level = "HIGH"
             verdict = "PHISHING"
+        elif is_unverified_login_portal:
+            risk_level = "HIGH"
+            verdict = "PHISHING" if url_score >= 30.0 else "SUSPICIOUS"
         elif urgency_score >= 0.40 or is_suspicious_url:
             risk_level = "MEDIUM"
             verdict = "SUSPICIOUS"
@@ -239,6 +293,7 @@ class FusionEngine:
             is_phishing_text=is_phishing_text,
             sender_email=sender_email,
             target_url=target_url,
+            is_unverified_login_portal=is_unverified_login_portal,
         )
 
         threat_summary = None
@@ -256,6 +311,7 @@ class FusionEngine:
                 target_url=target_url,
                 is_suspicious_url=is_suspicious_url,
                 is_high_risk_url=is_high_risk_url,
+                is_unverified_login_portal=is_unverified_login_portal,
             )
             ai_engine = "expert_triage_fallback"
 
@@ -264,6 +320,7 @@ class FusionEngine:
             "urgency_score": round(float(urgency_score), 2),
             "brand_detected": brand_detected,
             "domain_match": domain_match,
+            "unverified_login_portal": is_unverified_login_portal,
             "threat_summary": threat_summary,
             "overall_verdict": verdict,
             "risk_level": risk_level,
@@ -284,6 +341,8 @@ def generate_threat_report(
     target_url: Optional[str] = None,
     url_score: float = 0.0,
     url_indicators: Optional[List[str]] = None,
+    has_screenshot: bool = False,
+    registered_domain: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Helper function to run multimodal fusion using a singleton engine instance."""
     global _default_fusion_engine
@@ -298,4 +357,6 @@ def generate_threat_report(
         target_url=target_url,
         url_score=url_score,
         url_indicators=url_indicators,
+        has_screenshot=has_screenshot,
+        registered_domain=registered_domain,
     )

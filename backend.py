@@ -204,6 +204,7 @@ def run_multimodal_pipeline(
     email_result = analyze_email_text(email_text)
     email_result["matched_keywords"] = extract_scam_keywords(email_text)
 
+    has_screenshot = image_path is not None
     fusion_result = generate_threat_report(
         brand_detected=detected_brand,
         domain_match=url_result.get("domain_match"),
@@ -213,7 +214,16 @@ def run_multimodal_pipeline(
         target_url=url_result.get("url") or None,
         url_score=url_result.get("score", 0),
         url_indicators=url_result.get("indicators", []),
+        has_screenshot=has_screenshot,
+        registered_domain=url_result.get("registered_domain"),
     )
+
+    is_unverified_portal = bool(fusion_result.get("unverified_login_portal", False))
+    vision_result["unverified_login_portal"] = is_unverified_portal
+    if is_unverified_portal:
+        portal_indicator = "A login portal screenshot was submitted for an unverified domain."
+        if portal_indicator not in url_result["indicators"]:
+            url_result["indicators"].append(portal_indicator)
 
     return {
         "overall_verdict": fusion_result["overall_verdict"],
@@ -222,6 +232,7 @@ def run_multimodal_pipeline(
         "ai_engine": fusion_result["ai_engine"],
         "brand_detected": detected_brand,
         "domain_match": url_result.get("domain_match"),
+        "unverified_login_portal": is_unverified_portal,
         "urgency_score": fusion_result["urgency_score"],
         "is_phishing_text": fusion_result["is_phishing_text"],
         "vision": vision_result,
