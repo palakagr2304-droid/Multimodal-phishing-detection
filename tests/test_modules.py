@@ -362,7 +362,7 @@ def test_unverified_login_portal_visual_rule(monkeypatch):
     from fastapi.testclient import TestClient
     import backend
 
-    def fake_no_logo_detected(image_path, *, confidence=0.25):
+    def fake_no_logo_with_login_cues(image_path, *, confidence=0.25):
         return {
             "brand_detected": None,
             "confidence": None,
@@ -372,9 +372,12 @@ def test_unverified_login_portal_visual_rule(monkeypatch):
             "image": {"width": 160, "height": 90, "format": "PNG", "mode": "RGB"},
             "model_path": "models/brand_logo_detector.int8.onnx",
             "model_status": "ready",
+            "ocr_available": True,
+            "login_cues_detected": ["sign in", "password"],
+            "has_login_form_cues": True,
         }
 
-    monkeypatch.setattr(backend, "analyze_image", fake_no_logo_detected)
+    monkeypatch.setattr(backend, "analyze_image", fake_no_logo_with_login_cues)
 
     buf = io.BytesIO()
     Image.new("RGB", (160, 90), "white").save(buf, format="PNG")
@@ -395,7 +398,7 @@ def test_unverified_login_portal_visual_rule(monkeypatch):
     assert payload["brand_detected"] is None
     assert payload["unverified_login_portal"] is True
     assert payload["risk_level"] == "HIGH"
-    assert payload["overall_verdict"] in {"SUSPICIOUS", "PHISHING"}
+    assert payload["overall_verdict"] == "SUSPICIOUS"
     assert "A login portal screenshot was submitted for an unverified domain." in payload["url_analysis"]["indicators"]
     assert "A login portal screenshot was submitted for an unverified domain" in payload["threat_summary"]
 
@@ -415,6 +418,9 @@ def test_official_login_url_does_not_trigger_unverified_portal(monkeypatch):
             "image": {"width": 160, "height": 90, "format": "PNG", "mode": "RGB"},
             "model_path": "models/brand_logo_detector.int8.onnx",
             "model_status": "ready",
+            "ocr_available": False,
+            "login_cues_detected": [],
+            "has_login_form_cues": None,
         }
 
     monkeypatch.setattr(backend, "analyze_image", fake_no_logo_detected)
@@ -438,6 +444,278 @@ def test_official_login_url_does_not_trigger_unverified_portal(monkeypatch):
     assert payload["unverified_login_portal"] is False
     assert payload["risk_level"] == "LOW"
     assert payload["overall_verdict"] == "BENIGN"
+
+
+def test_url_auth_keyword_matching_and_boundary_safety():
+    matched = analyze_url("https://nexapay-portal.com/login?step=verify")
+    assert matched["is_auth_url"] is True
+    assert matched["auth_keywords"] == ["portal", "login", "verify"]
+    assert matched["is_verified_official_domain"] is False
+
+    non_auth = analyze_url("https://example.org/insecure-docs")
+    assert non_auth["is_auth_url"] is False
+    assert non_auth["auth_keywords"] == []
+
+    official = analyze_url("https://login.microsoftonline.com/common")
+    assert official["is_auth_url"] is True
+    ms_official = analyze_url("https://accounts.google.com/login")
+    assert ms_official["is_verified_official_domain"] is True
+
+
+def test_fusion_unknown_brand_safeguards():
+    fusion = FusionEngine()
+
+    # 1. Clean HTTPS auth URL + screenshot (without OCR/urgency/HTTP red flags) -> SUSPICIOUS (MEDIUM), not PHISHING
+    clean_portal = fusion.fuse_and_explain(
+        brand_detected=None,
+        domain_match=None,
+        urgency_score=0.0,
+        is_phishing_text=False,
+        target_url="https://regional-bank.com/login",
+        url_score=15,
+        has_screenshot=True,
+        registered_domain="regional-bank.com",
+        has_login_form_cues=None,
+    )
+    assert clean_portal["unverified_login_portal"] is True
+    assert clean_portal["risk_level"] == "MEDIUM"
+    assert clean_portal["overall_verdict"] == "SUSPICIOUS"
+
+    # 2. Non-auth URL on unknown domain with screenshot -> BENIGN
+    non_auth_page = fusion.fuse_and_explain(
+        brand_detected=None,
+        domain_match=None,
+        urgency_score=0.0,
+        is_phishing_text=False,
+        target_url="https://regional-bank.com/about",
+        url_score=0,
+        has_screenshot=True,
+        registered_domain="regional-bank.com",
+    )
+    assert non_auth_page["unverified_login_portal"] is False
+    assert non_auth_page["risk_level"] == "LOW"
+    assert non_auth_page["overall_verdict"] == "BENIGN"
+
+    # 3. Auth URL without screenshot -> not flagged as unverified login portal
+    no_screenshot = fusion.fuse_and_explain(
+        brand_detected=None,
+        domain_match=None,
+        urgency_score=0.0,
+        is_phishing_text=False,
+        target_url="https://regional-bank.com/login",
+        url_score=15,
+        has_screenshot=False,
+        registered_domain="regional-bank.com",
+    )
+    assert no_screenshot["unverified_login_portal"] is False
+    assert no_screenshot["overall_verdict"] == "BENIGN"
+
+    # 4. OCR ran and confirmed no login-form cues on screenshot -> BENIGN
+    non_login_image = fusion.fuse_and_explain(
+        brand_detected=None,
+        domain_match=None,
+        urgency_score=0.0,
+        is_phishing_text=False,
+        target_url="https://regional-bank.com/login",
+        url_score=15,
+        has_screenshot=True,
+        registered_domain="regional-bank.com",
+        has_login_form_cues=False,
+    )
+    assert non_login_image["unverified_login_portal"] is False
+    assert non_login_image["overall_verdict"] == "BENIGN"
+
+
+def test_image_analyzer_visual_login_cues(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    image_path = tmp_path / "login_page.png"
+    Image.new("RGB", (140, 90), "white").save(image_path)
+
+    fake_pytesseract = types.SimpleNamespace(
+        image_to_string=lambda _img: (
+            "Google Account Security\n"
+            "Verify your password\n"
+            "Account suspended - Urgent action required\n"
+            "Sign In"
+        )
+    )
+    monkeypatch.setitem(sys.modules, "pytesseract", fake_pytesseract)
+
+    result = analyze_image(image_path, model_path=None)
+    assert result["ocr_available"] is True
+    assert result["ocr_engine"] == "tesseract"
+    assert result["has_login_form_cues"] is True
+    assert "sign in" in result["login_cues_detected"]
+    ocr_analysis = result["ocr_analysis"]
+    assert ocr_analysis["ocr_result_label"] == "SUSPICIOUS"
+    assert "Password verification request" in ocr_analysis["risk_indicators"]
+    assert "Account suspension warning" in ocr_analysis["risk_indicators"]
+    assert "Urgent action required" in ocr_analysis["risk_indicators"]
+
+
+def test_ocr_extraction_failure_graceful_fallback(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    image_path = tmp_path / "broken_ocr.png"
+    Image.new("RGB", (140, 90), "white").save(image_path)
+
+    def raise_ocr_error(_img):
+        raise RuntimeError("tesseract binary not found")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "pytesseract",
+        types.SimpleNamespace(image_to_string=raise_ocr_error),
+    )
+
+    result = analyze_image(image_path, model_path=None)
+    assert result["ocr_available"] is False
+    assert result["ocr_engine"] == "unavailable"
+    assert result["extracted_text"] == ""
+    assert result["has_login_form_cues"] is None
+    assert result["ocr_analysis"]["ocr_result_label"] == "EMPTY"
+
+
+def test_claimed_brand_verification_mismatched_trusted_and_unknown():
+    from fastapi.testclient import TestClient
+    import backend
+
+    client = TestClient(backend.app)
+
+    # 1. Known brand with mismatched domain -> CRITICAL / BRAND SPOOFING SUSPECTED
+    spoof_resp = client.post(
+        "/analyze",
+        data={
+            "email_text": "",
+            "url": "https://secure-paypal-login-example.com/auth",
+            "claimed_brand": "PayPal",
+        },
+    )
+    assert spoof_resp.status_code == 200
+    spoof_data = spoof_resp.json()
+    assert spoof_data["claimed_brand"] == "PayPal"
+    assert spoof_data["claimed_domain_match"] is False
+    assert spoof_data["brand_verification_status"] == "BRAND_SPOOFING_SUSPECTED"
+    assert spoof_data["risk_level"] == "CRITICAL"
+    assert spoof_data["classification_label"] == "CRITICAL / BRAND SPOOFING SUSPECTED"
+    assert (
+        spoof_data["brand_verification"]["reason"]
+        == "The domain does not match the trusted official PayPal domain."
+    )
+
+    # 2. Trusted brand with official domain -> VERIFIED, LOW / BENIGN
+    valid_resp = client.post(
+        "/analyze",
+        data={
+            "email_text": "",
+            "url": "https://www.paypal.com/signin",
+            "claimed_brand": "PayPal",
+        },
+    )
+    assert valid_resp.status_code == 200
+    valid_data = valid_resp.json()
+    assert valid_data["claimed_domain_match"] is True
+    assert valid_data["brand_verification_status"] == "VERIFIED"
+    assert valid_data["risk_level"] == "LOW"
+    assert valid_data["overall_verdict"] == "BENIGN"
+
+    # 3. Unknown claimed brand without malicious signals -> UNVERIFIED_BRAND, not auto-malicious
+    unknown_resp = client.post(
+        "/analyze",
+        data={
+            "email_text": "",
+            "url": "https://nexapay.example.com/dashboard",
+            "claimed_brand": "NexaPay",
+        },
+    )
+    assert unknown_resp.status_code == 200
+    unknown_data = unknown_resp.json()
+    assert unknown_data["claimed_domain_match"] is None
+    assert unknown_data["brand_verification_status"] == "UNVERIFIED_BRAND"
+    assert unknown_data["risk_level"] == "LOW"
+    assert unknown_data["overall_verdict"] == "BENIGN"
+
+    # 4. Missing optional brand input works cleanly
+    missing_brand_resp = client.post(
+        "/analyze",
+        data={
+            "email_text": "Weekly engineering update notes.",
+            "url": "https://www.python.org/blogs",
+        },
+    )
+    assert missing_brand_resp.status_code == 200
+    assert missing_brand_resp.json()["brand_verification_status"] == "NOT_PROVIDED"
+
+
+def test_ocr_phishing_text_end_to_end_via_analyze(monkeypatch):
+    import io
+    from fastapi.testclient import TestClient
+    import backend
+
+    def fake_ocr_phishing_image(image_path, *, confidence=0.25):
+        return {
+            "brand_detected": None,
+            "confidence": None,
+            "bbox": None,
+            "detections": [],
+            "classes": ["Google", "Microsoft", "Okta", "PayPal", "Amazon", "Netflix", "Apple"],
+            "image": {"width": 180, "height": 120, "format": "PNG", "mode": "RGB"},
+            "model_path": "models/brand_logo_detector.int8.onnx",
+            "model_status": "ready",
+            "ocr_available": True,
+            "ocr_engine": "tesseract",
+            "ocr_error": None,
+            "extracted_text": (
+                "Google Account Security\nVerify your password\n"
+                "Account suspended\nUrgent action required"
+            ),
+            "ocr_analysis": {
+                "extracted_text": (
+                    "Google Account Security\nVerify your password\n"
+                    "Account suspended\nUrgent action required"
+                ),
+                "ocr_urgency_score": 0.90,
+                "is_suspicious_ocr_text": True,
+                "risk_indicators": [
+                    "Password verification request",
+                    "Account suspension warning",
+                    "Urgent action required",
+                ],
+                "urgency_indicators": ["Account suspension warning", "Urgent action required"],
+                "credential_indicators": ["Password verification request"],
+                "matched_phrases": ["Verify your password", "Account suspended", "Urgent action required"],
+                "ocr_result_label": "SUSPICIOUS",
+            },
+            "login_cues_detected": ["verify your password"],
+            "has_login_form_cues": True,
+        }
+
+    monkeypatch.setattr(backend, "analyze_image", fake_ocr_phishing_image)
+
+    buf = io.BytesIO()
+    Image.new("RGB", (180, 120), "white").save(buf, format="PNG")
+    buf.seek(0)
+
+    client = TestClient(backend.app)
+    response = client.post(
+        "/analyze",
+        data={
+            "email_text": "",
+            "url": "https://portal-update-example.com/verify",
+        },
+        files={"screenshot": ("ocr_scam.png", buf, "image/png")},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["ocr_analysis"]["ocr_result_label"] == "SUSPICIOUS"
+    assert "Password verification request" in payload["ocr_analysis"]["risk_indicators"]
+    assert payload["risk_level"] == "HIGH"
+    assert payload["overall_verdict"] == "PHISHING"
+    assert "OCR inspection" in payload["threat_summary"]
 
 
 if __name__ == "__main__":

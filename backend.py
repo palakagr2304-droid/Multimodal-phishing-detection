@@ -100,6 +100,22 @@ def _empty_vision_result(
         "image": None,
         "model_path": str(DEFAULT_MODEL_PATH),
         "model_status": "not_run",
+        "ocr_available": False,
+        "ocr_engine": "unavailable",
+        "ocr_error": None,
+        "extracted_text": "",
+        "ocr_analysis": {
+            "extracted_text": "",
+            "ocr_urgency_score": 0.0,
+            "is_suspicious_ocr_text": False,
+            "risk_indicators": [],
+            "urgency_indicators": [],
+            "credential_indicators": [],
+            "matched_phrases": [],
+            "ocr_result_label": "EMPTY",
+        },
+        "login_cues_detected": [],
+        "has_login_form_cues": None,
         "captured_screenshot_base64": captured_screenshot_base64,
         "capture_error": capture_error,
     }
@@ -182,6 +198,7 @@ def run_multimodal_pipeline(
     email_text: str = "",
     url: str = "",
     sender_email: Optional[str] = None,
+    claimed_brand: Optional[str] = None,
     image_path: Optional[str | Path] = None,
     confidence: float = 0.25,
     captured_screenshot_base64: Optional[str] = None,
@@ -199,10 +216,33 @@ def run_multimodal_pipeline(
         )
 
     detected_brand = vision_result.get("brand_detected")
-    url_result = analyze_url(url, detected_brand=detected_brand)
+    cleaned_claimed_brand = (
+        claimed_brand.strip() if isinstance(claimed_brand, str) and claimed_brand.strip() else None
+    )
+    url_result = analyze_url(
+        url,
+        detected_brand=detected_brand,
+        claimed_brand=cleaned_claimed_brand,
+    )
+    brand_verification = url_result.get("brand_verification") or {}
 
     email_result = analyze_email_text(email_text)
     email_result["matched_keywords"] = extract_scam_keywords(email_text)
+
+    ocr_data = dict(vision_result.get("ocr_analysis") or {})
+    ocr_summary = {
+        "ocr_available": bool(vision_result.get("ocr_available", False)),
+        "ocr_engine": vision_result.get("ocr_engine", "unavailable"),
+        "ocr_error": vision_result.get("ocr_error"),
+        "extracted_text": vision_result.get("extracted_text", ocr_data.get("extracted_text", "")),
+        "ocr_urgency_score": ocr_data.get("ocr_urgency_score", 0.0),
+        "is_suspicious_ocr_text": bool(ocr_data.get("is_suspicious_ocr_text", False)),
+        "risk_indicators": list(ocr_data.get("risk_indicators", [])),
+        "urgency_indicators": list(ocr_data.get("urgency_indicators", [])),
+        "credential_indicators": list(ocr_data.get("credential_indicators", [])),
+        "matched_phrases": list(ocr_data.get("matched_phrases", [])),
+        "ocr_result_label": ocr_data.get("ocr_result_label", "EMPTY"),
+    }
 
     has_screenshot = image_path is not None
     fusion_result = generate_threat_report(
@@ -216,6 +256,13 @@ def run_multimodal_pipeline(
         url_indicators=url_result.get("indicators", []),
         has_screenshot=has_screenshot,
         registered_domain=url_result.get("registered_domain"),
+        has_login_form_cues=vision_result.get("has_login_form_cues"),
+        claimed_brand=cleaned_claimed_brand,
+        claimed_domain_match=brand_verification.get("claimed_domain_match"),
+        brand_verification_status=brand_verification.get("status"),
+        ocr_text=ocr_summary["extracted_text"] or None,
+        ocr_urgency_score=ocr_summary["ocr_urgency_score"],
+        ocr_risk_indicators=ocr_summary["risk_indicators"],
     )
 
     is_unverified_portal = bool(fusion_result.get("unverified_login_portal", False))
@@ -225,17 +272,38 @@ def run_multimodal_pipeline(
         if portal_indicator not in url_result["indicators"]:
             url_result["indicators"].append(portal_indicator)
 
+    login_portal_detection = {
+        "detected": is_unverified_portal,
+        "has_screenshot": has_screenshot,
+        "is_auth_url": bool(url_result.get("is_auth_url", False)),
+        "auth_keywords": list(url_result.get("auth_keywords", [])),
+        "has_login_form_cues": vision_result.get("has_login_form_cues"),
+        "login_cues_detected": list(vision_result.get("login_cues_detected", [])),
+        "warning": (
+            "HIGH RISK / SUSPICIOUS: Unverified Credential Harvesting Portal."
+            if is_unverified_portal
+            else None
+        ),
+    }
+
     return {
         "overall_verdict": fusion_result["overall_verdict"],
         "risk_level": fusion_result["risk_level"],
+        "classification_label": fusion_result.get("classification_label"),
         "threat_summary": fusion_result["threat_summary"],
         "ai_engine": fusion_result["ai_engine"],
         "brand_detected": detected_brand,
+        "claimed_brand": cleaned_claimed_brand,
         "domain_match": url_result.get("domain_match"),
+        "claimed_domain_match": brand_verification.get("claimed_domain_match"),
+        "brand_verification_status": brand_verification.get("status"),
         "unverified_login_portal": is_unverified_portal,
         "urgency_score": fusion_result["urgency_score"],
         "is_phishing_text": fusion_result["is_phishing_text"],
         "vision": vision_result,
+        "ocr_analysis": ocr_summary,
+        "brand_verification": brand_verification,
+        "login_portal_detection": login_portal_detection,
         "url_analysis": url_result,
         "email_analysis": email_result,
         "fusion": fusion_result,
@@ -266,11 +334,12 @@ async def analyze_submission(
     email_text: str = Form(""),
     url: str = Form(""),
     sender_email: Optional[str] = Form(None),
+    claimed_brand: Optional[str] = Form(None),
     capture_screenshot: bool = Form(False),
     confidence: float = Form(0.25),
     screenshot: Optional[UploadFile] = File(None),
 ) -> dict[str, Any]:
-    """Analyze an email message, URL, and webpage screenshot for phishing and brand spoofing."""
+    """Analyze an email message, URL, claimed brand, and webpage screenshot for phishing and brand spoofing."""
     has_screenshot = screenshot is not None and bool(screenshot.filename)
     if not email_text.strip() and not url.strip() and not has_screenshot:
         raise HTTPException(
@@ -311,6 +380,7 @@ async def analyze_submission(
                 email_text=email_text,
                 url=url,
                 sender_email=sender_email,
+                claimed_brand=claimed_brand,
                 image_path=temp_image_path,
                 confidence=confidence,
                 captured_screenshot_base64=captured_b64,

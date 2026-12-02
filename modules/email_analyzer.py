@@ -230,3 +230,78 @@ def analyze_email_text(text: str) -> Dict[str, Any]:
     if _default_analyzer is None:
         _default_analyzer = EmailAnalyzer()
     return _default_analyzer.analyze_email(text)
+
+
+_OCR_PHRASE_INDICATORS: tuple[tuple[str, str, str], ...] = (
+    (r"\bverify\s+(your\s+)?password\b", "credential", "Password verification request"),
+    (r"\b(confirm|verify|validate)\s+(your\s+)?(credentials|identity|login)\b", "credential", "Credential confirmation request"),
+    (r"\bupdate\s+(your\s+)?account\b", "credential", "Account update request"),
+    (r"\b(reset\s+(your\s+)?password|enter\s+(your\s+)?password)\b", "credential", "Password entry / reset prompt"),
+    (r"\b(account\s+(has\s+been\s+)?suspended|account\s+(locked|restricted|deactivated|terminated))\b", "urgency", "Account suspension warning"),
+    (r"\b(urgent\s+action\s+required|immediate\s+action\s+required|act\s+now)\b", "urgency", "Urgent action required"),
+    (r"\b(click\s+here\s+to\s+verify|log\s*in\s+to\s+verify|restore\s+(your\s+)?access)\b", "credential", "Verification link prompt"),
+    (r"\b(unauthorized\s+(access|activity|sign-in|login)|security\s+alert)\b", "urgency", "Unauthorized activity / security alert"),
+)
+
+
+def analyze_ocr_text(text: str) -> Dict[str, Any]:
+    """Analyze OCR-extracted screenshot text for phishing, urgency, and credential-request cues."""
+    cleaned = (text or "").strip()
+    if not cleaned:
+        return {
+            "extracted_text": "",
+            "ocr_urgency_score": 0.0,
+            "is_suspicious_ocr_text": False,
+            "risk_indicators": [],
+            "urgency_indicators": [],
+            "credential_indicators": [],
+            "matched_phrases": [],
+            "ocr_result_label": "EMPTY",
+        }
+
+    nlp_result = analyze_email_text(cleaned)
+    risk_indicators: List[str] = []
+    urgency_indicators: List[str] = []
+    credential_indicators: List[str] = []
+    matched_phrases: List[str] = []
+
+    for pattern, kind, label in _OCR_PHRASE_INDICATORS:
+        match = re.search(pattern, cleaned, flags=re.IGNORECASE)
+        if match:
+            matched_phrases.append(match.group(0))
+            if label not in risk_indicators:
+                risk_indicators.append(label)
+            if kind == "urgency" and label not in urgency_indicators:
+                urgency_indicators.append(label)
+            elif kind == "credential" and label not in credential_indicators:
+                credential_indicators.append(label)
+
+    for cue in nlp_result.get("detected_cues", []):
+        if cue == "credential_harvesting_prompt" and "Credential harvesting prompt" not in risk_indicators:
+            risk_indicators.append("Credential harvesting prompt")
+            credential_indicators.append("Credential harvesting prompt")
+        elif cue.startswith("urgency_trigger:") and "Urgency language cue" not in urgency_indicators:
+            urgency_indicators.append("Urgency language cue")
+            if "Urgency language cue" not in risk_indicators:
+                risk_indicators.append("Urgency language cue")
+
+    urgency_score = float(nlp_result.get("urgency_score", 0.0))
+    if risk_indicators and urgency_score < 0.45:
+        urgency_score = round(min(0.85, 0.35 + (0.15 * len(risk_indicators))), 2)
+
+    is_suspicious = bool(
+        nlp_result.get("is_phishing_text")
+        or urgency_score >= 0.45
+        or len(risk_indicators) >= 1
+    )
+
+    return {
+        "extracted_text": cleaned,
+        "ocr_urgency_score": round(urgency_score, 2),
+        "is_suspicious_ocr_text": is_suspicious,
+        "risk_indicators": risk_indicators,
+        "urgency_indicators": urgency_indicators,
+        "credential_indicators": credential_indicators,
+        "matched_phrases": matched_phrases,
+        "ocr_result_label": "SUSPICIOUS" if is_suspicious else "BENIGN",
+    }
