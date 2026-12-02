@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import base64
+import importlib.util
 import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
+import sqlite3
 import tempfile
+import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+import requests
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from PIL import UnidentifiedImageError
 
@@ -24,11 +30,12 @@ from modules.email_analyzer import (
     analyze_email_text,
 )
 from modules.fusion_engine import generate_threat_report
-from modules.image_analyzer import DEFAULT_MODEL_PATH, analyze_image
+from modules.image_analyzer import DEFAULT_MODEL_PATH, _WINDOWS_TESSERACT_CANDIDATES, analyze_image
 from modules.url_analyzer import analyze_url
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
 ALLOWED_IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".bmp"}
+DEFAULT_HISTORY_DB_PATH = Path("data/scan_history.db")
 DEFAULT_TEST_SAMPLES_PATHS = (
     Path("data/email_analysis/test_samples.json"),
     Path("data/test_samples.json"),
@@ -84,6 +91,295 @@ def extract_scam_keywords(text: str) -> list[dict[str, Any]]:
             non_overlapping.append(item)
             last_end = item["end"]
     return non_overlapping
+
+
+def resolve_history_db_path() -> Path:
+    """Return the configured SQLite path for scan history persistence."""
+    return Path(os.getenv("SPOOFZERO_HISTORY_DB", str(DEFAULT_HISTORY_DB_PATH)))
+
+
+def _init_history_db(db_path: Path) -> None:
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS scans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                scan_id TEXT UNIQUE NOT NULL,
+                scanned_at TEXT NOT NULL,
+                url TEXT NOT NULL,
+                domain TEXT NOT NULL,
+                claimed_brand TEXT,
+                detected_brand TEXT,
+                detection_type TEXT NOT NULL,
+                threat_score INTEGER NOT NULL,
+                risk_level TEXT NOT NULL,
+                overall_verdict TEXT NOT NULL,
+                classification_label TEXT,
+                scan_status TEXT NOT NULL,
+                report_json TEXT NOT NULL
+            )
+            """
+        )
+        conn.commit()
+
+
+def compute_threat_score(
+    *,
+    risk_level: str,
+    url_score: float,
+    urgency_score: float,
+    ocr_urgency_score: float,
+    is_spoofed_brand: bool,
+    is_unverified_portal: bool,
+) -> int:
+    """Compute a deterministic 0-100 composite threat score from real detector signals."""
+    signal_peak = max(
+        int(round(url_score)),
+        int(round(urgency_score * 100)),
+        int(round(ocr_urgency_score * 100)),
+    )
+    level = (risk_level or "LOW").upper()
+    if level == "CRITICAL":
+        base = 90 if is_spoofed_brand else 85
+        return min(100, max(base, signal_peak))
+    if level == "HIGH":
+        base = 75 if is_unverified_portal else 70
+        return min(89, max(base, signal_peak))
+    if level == "MEDIUM":
+        return min(69, max(45, signal_peak))
+    return min(34, max(0, int(round(max(url_score * 0.6, urgency_score * 40, ocr_urgency_score * 40)))))
+
+
+def compute_recommended_action(
+    *,
+    risk_level: str,
+    brand_verification_status: str,
+    is_unverified_portal: bool,
+    ocr_risk_indicators: list[str],
+) -> str:
+    """Generate a specific, actionable SOC recommendation from the observed signals."""
+    level = (risk_level or "LOW").upper()
+    if brand_verification_status == "BRAND_SPOOFING_SUSPECTED" or level == "CRITICAL":
+        return (
+            "Block the destination domain immediately, quarantine the message, and alert affected users "
+            "not to enter credentials or reuse passwords."
+        )
+    if level == "HIGH":
+        if is_unverified_portal:
+            return (
+                "Restrict access to this unverified login portal, verify domain ownership out-of-band, "
+                "and block credential submissions until confirmed legitimate."
+            )
+        return (
+            "Quarantine the email/URL, block embedded links at the secure web gateway, and escalate to "
+            "Tier-2 SOC review."
+        )
+    if level == "MEDIUM":
+        if ocr_risk_indicators or is_unverified_portal:
+            return (
+                "Hold for analyst review and verify the website owner independently before allowing "
+                "users to submit credentials."
+            )
+        return "Advise caution, verify sender/domain authenticity independently, and monitor for repeat activity."
+    return "No immediate containment required; maintain standard security monitoring."
+
+
+def _determine_detection_type(
+    *,
+    brand_verification_status: str,
+    domain_match: Optional[bool],
+    is_unverified_portal: bool,
+    ocr_risk_indicators: list[str],
+    is_phishing_text: bool,
+    url_score: float,
+) -> str:
+    """Summarize the primary detection signal for table display."""
+    if brand_verification_status == "BRAND_SPOOFING_SUSPECTED" or domain_match is False:
+        return "Brand Spoofing"
+    if is_unverified_portal:
+        return "Unverified Login Portal"
+    if ocr_risk_indicators:
+        return "OCR Credential Phishing"
+    if is_phishing_text:
+        return "NLP Social Engineering"
+    if url_score >= 25:
+        return "Suspicious URL"
+    return "Verified / Clean"
+
+
+def record_scan_history(result: dict[str, Any]) -> dict[str, Any]:
+    """Persist a completed multimodal scan in the local SQLite history database."""
+    db_path = resolve_history_db_path()
+    _init_history_db(db_path)
+
+    scan_id = f"SCN-{datetime.now().strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
+    scanned_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    url_info = result.get("url_analysis") or {}
+    domain = url_info.get("registered_domain") or url_info.get("hostname") or result.get("url") or "Email / Screenshot Only"
+    url_value = url_info.get("url") or domain
+    brand_ver = result.get("brand_verification") or {}
+    detection_type = _determine_detection_type(
+        brand_verification_status=brand_ver.get("status", "NOT_PROVIDED"),
+        domain_match=result.get("domain_match"),
+        is_unverified_portal=bool(result.get("unverified_login_portal", False)),
+        ocr_risk_indicators=list((result.get("ocr_analysis") or {}).get("risk_indicators", [])),
+        is_phishing_text=bool(result.get("is_phishing_text", False)),
+        url_score=float(url_info.get("score", 0)),
+    )
+
+    enriched = dict(result)
+    enriched["scan_id"] = scan_id
+    enriched["scanned_at"] = scanned_at
+    enriched["detection_type"] = detection_type
+    enriched["scan_status"] = "Completed"
+
+    # Strip large base64 screenshot payloads before persisting to keep SQLite lightweight
+    storable = json.loads(json.dumps(enriched))
+    if isinstance(storable.get("vision"), dict) and storable["vision"].get("captured_screenshot_base64"):
+        storable["vision"]["captured_screenshot_base64"] = None
+
+    with sqlite3.connect(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO scans (
+                scan_id, scanned_at, url, domain, claimed_brand, detected_brand,
+                detection_type, threat_score, risk_level, overall_verdict,
+                classification_label, scan_status, report_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                scan_id,
+                scanned_at,
+                url_value,
+                domain,
+                result.get("claimed_brand"),
+                result.get("brand_detected"),
+                detection_type,
+                int(result.get("threat_score", 0)),
+                str(result.get("risk_level", "LOW")),
+                str(result.get("overall_verdict", "BENIGN")),
+                result.get("classification_label"),
+                "Completed",
+                json.dumps(storable),
+            ),
+        )
+        conn.commit()
+    return enriched
+
+
+def list_scan_history(limit: int = 100, search: str = "") -> list[dict[str, Any]]:
+    """Return persisted scan records ordered newest first."""
+    db_path = resolve_history_db_path()
+    if not db_path.is_file():
+        return []
+    _init_history_db(db_path)
+
+    query_text = (search or "").strip().casefold()
+    with sqlite3.connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            """
+            SELECT scan_id, scanned_at, url, domain, claimed_brand, detected_brand,
+                   detection_type, threat_score, risk_level, overall_verdict,
+                   classification_label, scan_status, report_json
+            FROM scans
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (max(1, min(limit, 500)),),
+        ).fetchall()
+
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["report"] = json.loads(item.pop("report_json"))
+        except Exception:
+            item["report"] = {}
+        if query_text:
+            haystack = " ".join(
+                str(v or "")
+                for v in (
+                    item["scan_id"],
+                    item["url"],
+                    item["domain"],
+                    item["claimed_brand"],
+                    item["detected_brand"],
+                    item["detection_type"],
+                    item["risk_level"],
+                    item["overall_verdict"],
+                )
+            ).casefold()
+            if query_text not in haystack:
+                continue
+        results.append(item)
+    return results
+
+
+def get_scan_by_id(scan_id: str) -> Optional[dict[str, Any]]:
+    """Fetch a single stored scan report by its Scan ID."""
+    db_path = resolve_history_db_path()
+    if not db_path.is_file():
+        return None
+    with sqlite3.connect(db_path) as conn:
+        conn.row_factory = sqlite3.Row
+        row = conn.execute(
+            "SELECT report_json FROM scans WHERE scan_id = ?",
+            (scan_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    return json.loads(row["report_json"])
+
+
+def get_system_integrity() -> dict[str, Any]:
+    """Return real runtime status for FastAPI, YOLOv8, DistilBERT, OCR, and Ollama."""
+    yolo_loaded = DEFAULT_MODEL_PATH.is_file()
+    distilbert_onnx = Path("models/email_classifier_int8.onnx").is_file()
+
+    tesseract_ready = bool(shutil.which("tesseract")) or any(
+        cand.is_file() for cand in _WINDOWS_TESSERACT_CANDIDATES
+    )
+    env_tess = os.getenv("TESSERACT_CMD", "").strip()
+    if env_tess and Path(env_tess).is_file():
+        tesseract_ready = True
+    easyocr_ready = importlib.util.find_spec("easyocr") is not None
+
+    if tesseract_ready:
+        ocr_status = "Ready (Tesseract)"
+        ocr_ready = True
+    elif easyocr_ready:
+        ocr_status = "Ready (EasyOCR)"
+        ocr_ready = True
+    else:
+        ocr_status = "Unavailable (No Binary)"
+        ocr_ready = False
+
+    ollama_online = False
+    ollama_model = None
+    try:
+        resp = requests.get(f"{os.getenv('OLLAMA_HOST', 'http://localhost:11434')}/api/tags", timeout=0.5)
+        if resp.status_code == 200:
+            ollama_online = True
+            models = resp.json().get("models", [])
+            if models:
+                ollama_model = models[0].get("name")
+    except Exception:
+        ollama_online = False
+
+    return {
+        "fastapi_status": "Online",
+        "yolov8_ready": yolo_loaded,
+        "yolov8_status": "Loaded (INT8 ONNX)" if yolo_loaded else "Not Loaded",
+        "distilbert_onnx_ready": distilbert_onnx,
+        "distilbert_status": "Loaded (INT8 ONNX)" if distilbert_onnx else "Heuristic Fallback Active",
+        "ocr_ready": ocr_ready,
+        "ocr_status": ocr_status,
+        "ollama_online": ollama_online,
+        "ollama_status": f"Online ({ollama_model})" if ollama_online and ollama_model else ("Online" if ollama_online else "Expert Triage Fallback"),
+        "overall_system_status": "Operational" if yolo_loaded else "Degraded",
+    }
 
 
 def _empty_vision_result(
@@ -203,6 +499,7 @@ def run_multimodal_pipeline(
     confidence: float = 0.25,
     captured_screenshot_base64: Optional[str] = None,
     capture_error: Optional[str] = None,
+    record_history: bool = True,
 ) -> dict[str, Any]:
     """Execute Member 1 (vision + URL) and Member 2 (NLP + fusion) modules end-to-end."""
     if image_path is not None:
@@ -286,9 +583,29 @@ def run_multimodal_pipeline(
         ),
     }
 
-    return {
+    threat_score = compute_threat_score(
+        risk_level=fusion_result["risk_level"],
+        url_score=float(url_result.get("score", 0)),
+        urgency_score=float(fusion_result["urgency_score"]),
+        ocr_urgency_score=float(ocr_summary["ocr_urgency_score"]),
+        is_spoofed_brand=(
+            (detected_brand is not None and url_result.get("domain_match") is False)
+            or (cleaned_claimed_brand is not None and brand_verification.get("claimed_domain_match") is False)
+        ),
+        is_unverified_portal=is_unverified_portal,
+    )
+    recommended_action = compute_recommended_action(
+        risk_level=fusion_result["risk_level"],
+        brand_verification_status=brand_verification.get("status", "NOT_PROVIDED"),
+        is_unverified_portal=is_unverified_portal,
+        ocr_risk_indicators=ocr_summary["risk_indicators"],
+    )
+
+    payload = {
         "overall_verdict": fusion_result["overall_verdict"],
         "risk_level": fusion_result["risk_level"],
+        "threat_score": threat_score,
+        "recommended_action": recommended_action,
         "classification_label": fusion_result.get("classification_label"),
         "threat_summary": fusion_result["threat_summary"],
         "ai_engine": fusion_result["ai_engine"],
@@ -308,16 +625,39 @@ def run_multimodal_pipeline(
         "email_analysis": email_result,
         "fusion": fusion_result,
     }
+    if record_history:
+        return record_scan_history(payload)
+    return payload
 
 
 @app.get("/health")
 def health_check() -> dict[str, Any]:
     """Report API readiness and local model availability."""
+    integrity = get_system_integrity()
     return {
         "status": "ok",
         "service": "Phishing Detection Engine API",
-        "logo_model_available": DEFAULT_MODEL_PATH.is_file(),
+        "logo_model_available": integrity["yolov8_ready"],
+        "integrity": integrity,
     }
+
+
+@app.get("/history")
+def get_scan_history(
+    limit: int = Query(default=100, ge=1, le=500),
+    search: str = Query(default=""),
+) -> list[dict[str, Any]]:
+    """Return persisted scan history records."""
+    return list_scan_history(limit=limit, search=search)
+
+
+@app.get("/history/{scan_id}")
+def get_scan_detail(scan_id: str) -> dict[str, Any]:
+    """Return a full persisted scan report by scan_id."""
+    record = get_scan_by_id(scan_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail=f"Scan '{scan_id}' not found.")
+    return record
 
 
 @app.get("/samples")
@@ -391,3 +731,4 @@ async def analyze_submission(
     finally:
         if temp_image_path is not None and temp_image_path.exists():
             os.unlink(temp_image_path)
+

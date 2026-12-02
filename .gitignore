@@ -21,5 +21,6 @@ data/LogoDet-3K.zip
 data/brand_logos/images/
 data/brand_logos/labels/
 data/real_webpages/
+data/scan_history.db
 runs/
 yolov8n.pt

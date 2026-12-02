@@ -199,6 +199,11 @@ def test_end_to_end_multimodal_integration():
 # Member 3 Tests: FastAPI Backend & Streamlit Dashboard Helpers
 # =====================================================================
 
+@pytest.fixture(autouse=True)
+def _isolate_history_db(tmp_path, monkeypatch):
+    monkeypatch.setenv("SPOOFZERO_HISTORY_DB", str(tmp_path / "test_history.db"))
+
+
 def test_health_and_samples_endpoints():
     from fastapi.testclient import TestClient
     from backend import app
@@ -207,7 +212,13 @@ def test_health_and_samples_endpoints():
 
     health_resp = client.get("/health")
     assert health_resp.status_code == 200
-    assert health_resp.json()["status"] == "ok"
+    health_data = health_resp.json()
+    assert health_data["status"] == "ok"
+    assert "integrity" in health_data
+    assert health_data["integrity"]["fastapi_status"] == "Online"
+    assert "yolov8_status" in health_data["integrity"]
+    assert "distilbert_status" in health_data["integrity"]
+    assert "ocr_status" in health_data["integrity"]
 
     samples_resp = client.get("/samples")
     assert samples_resp.status_code == 200
@@ -716,6 +727,80 @@ def test_ocr_phishing_text_end_to_end_via_analyze(monkeypatch):
     assert payload["risk_level"] == "HIGH"
     assert payload["overall_verdict"] == "PHISHING"
     assert "OCR inspection" in payload["threat_summary"]
+
+
+def test_scan_history_persistence_and_endpoints():
+    from fastapi.testclient import TestClient
+    import backend
+
+    client = TestClient(backend.app)
+    assert client.get("/history").json() == []
+
+    analyze_resp = client.post(
+        "/analyze",
+        data={
+            "email_text": "URGENT: Your PayPal account is suspended. Verify password immediately.",
+            "url": "https://secure-paypal-login-example.com/auth",
+            "claimed_brand": "PayPal",
+        },
+    )
+    assert analyze_resp.status_code == 200
+    scan = analyze_resp.json()
+    scan_id = scan["scan_id"]
+    assert scan_id.startswith("SCN-")
+    assert scan["threat_score"] >= 85
+    assert scan["recommended_action"]
+
+    history_resp = client.get("/history")
+    assert history_resp.status_code == 200
+    history = history_resp.json()
+    assert len(history) == 1
+    assert history[0]["scan_id"] == scan_id
+    assert history[0]["claimed_brand"] == "PayPal"
+    assert history[0]["risk_level"] == "CRITICAL"
+
+    filtered = client.get("/history", params={"search": "paypal"}).json()
+    assert len(filtered) == 1
+    empty_filtered = client.get("/history", params={"search": "nonexistentbrand"}).json()
+    assert empty_filtered == []
+
+    detail_resp = client.get(f"/history/{scan_id}")
+    assert detail_resp.status_code == 200
+    assert detail_resp.json()["scan_id"] == scan_id
+    assert client.get("/history/SCN-MISSING").status_code == 404
+
+
+def test_sentinelx_dashboard_pages_and_analysis_flow():
+    from pathlib import Path
+    from streamlit.testing.v1 import AppTest
+
+    app_file = Path(__file__).resolve().parents[1] / "app.py"
+    at = AppTest.from_file(str(app_file), default_timeout=20)
+    at.session_state["use_api_setting"] = False
+    at.run()
+    assert not at.exception
+
+    # Navigate to Threat Analysis via Deep Scan button and submit a scan
+    at.button(key="top_deep_scan").click().run()
+    assert not at.exception
+    assert at.session_state["active_page"] == "Threat Analysis"
+
+    at.text_area(key="email_input").set_value(
+        "URGENT: Your PayPal account will be suspended. Click here to verify your password."
+    )
+    at.text_input(key="url_input").set_value("https://secure-paypal-login-example.com/auth")
+    at.text_input(key="claimed_brand_input").set_value("PayPal")
+
+    analyze_btn = next(b for b in at.button if b.label == "Analyze Threat")
+    analyze_btn.click().run()
+    assert not at.exception
+    assert at.session_state["last_result"]["risk_level"] == "CRITICAL"
+    assert at.session_state["last_result"]["claimed_domain_match"] is False
+
+    # Visit Threat Intelligence, Scan History, Reports, and Command Center
+    for page in ("Threat Intelligence", "Scan History", "Reports", "Command Center"):
+        at.button(key=f"nav_{page}").click().run()
+        assert not at.exception
 
 
 if __name__ == "__main__":
