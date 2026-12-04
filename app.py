@@ -867,7 +867,7 @@ def _render_left_sidebar(integrity: dict[str, Any], api_online: bool) -> None:
 def _render_page_header(title: str, subtitle: str, show_search: bool = False) -> None:
     """Render a compact editorial page header (without any navigation tabs) and optional search filter."""
     if show_search:
-        h1_col, h2_col = st.columns([3.2, 1.4], vertical_alignment="center")
+        h1_col, h2_col, h3_col = st.columns([2.6, 1.3, 0.9], vertical_alignment="center")
         with h1_col:
             st.markdown(
                 f"<div style='font-size:1.5rem;font-weight:800;color:#5E6855;letter-spacing:-0.01em;'>{html.escape(title)}</div>"
@@ -881,6 +881,16 @@ def _render_page_header(title: str, subtitle: str, show_search: bool = False) ->
                 label_visibility="collapsed",
                 placeholder="Search scan ID, domain, or brand...",
             )
+        with h3_col:
+            if st.button(
+                "🔍 New Deep Scan",
+                key=f"header_deep_scan_{title}",
+                type="primary",
+                use_container_width=True,
+                help="Switch to Deep Scan to analyze an email, URL, or webpage screenshot.",
+            ):
+                st.session_state["active_page"] = "Deep Scan"
+                st.rerun()
     else:
         st.markdown(
             f"<div style='font-size:1.5rem;font-weight:800;color:#5E6855;letter-spacing:-0.01em;'>{html.escape(title)}</div>"
@@ -1175,7 +1185,10 @@ def _render_dashboard_overview(
         unsafe_allow_html=True,
     )
     if not filtered_scans:
-        st.info("No matching scan records found. Select **Deep Scan** in the sidebar to analyze an email, URL, or screenshot.")
+        st.info("No matching scan records found. Click **New Deep Scan** below (or **Deep Scan** in the sidebar) to analyze an email, URL, or screenshot.")
+        if st.button("🔍 Go to Deep Scan", key=f"empty_deep_scan_{page_title}", type="primary"):
+            st.session_state["active_page"] = "Deep Scan"
+            st.rerun()
     else:
         table_rows = [
             {
