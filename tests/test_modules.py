@@ -334,12 +334,16 @@ def test_dashboard_helpers_alert_bbox_and_highlighting():
         render_highlighted_email_html,
     )
 
-    assert classify_alert_style("CRITICAL", "PHISHING")["tone"] == "red"
+    crit_alert = classify_alert_style("CRITICAL", "PHISHING")
+    assert crit_alert["tone"] == "red"
     portal_alert = classify_alert_style("HIGH", "SUSPICIOUS", unverified_login_portal=True)
     assert portal_alert["tone"] == "red"
     assert "Unverified Credential Harvesting Portal" in portal_alert["title"]
-    assert classify_alert_style("MEDIUM", "SUSPICIOUS")["tone"] == "yellow"
-    assert classify_alert_style("LOW", "BENIGN")["tone"] == "green"
+    med_alert = classify_alert_style("MEDIUM", "SUSPICIOUS")
+    assert med_alert["tone"] == "yellow"
+    low_alert = classify_alert_style("LOW", "BENIGN")
+    assert low_alert["tone"] == "green"
+    assert len({crit_alert["border"], portal_alert["border"], med_alert["border"], low_alert["border"]}) == 4
 
     base_img = Image.new("RGB", (200, 120), "white")
     annotated = draw_detections_on_image(
@@ -716,6 +720,27 @@ def test_ocr_phishing_text_end_to_end_via_analyze(monkeypatch):
     assert payload["risk_level"] == "HIGH"
     assert payload["overall_verdict"] == "PHISHING"
     assert "OCR inspection" in payload["threat_summary"]
+
+
+def test_onnx_logo_detector_runs_and_respects_confidence_threshold(tmp_path):
+    from PIL import ImageDraw
+
+    image_path = tmp_path / "microsoft_wordmark.png"
+    img = Image.new("RGB", (320, 320), "white")
+    draw = ImageDraw.Draw(img)
+    draw.text((80, 140), "Microsoft", fill="black")
+    img.save(image_path)
+
+    strict_res = analyze_image(image_path, confidence=0.95)
+    sensitive_res = analyze_image(image_path, confidence=0.10)
+
+    assert strict_res["model_status"] == "ready"
+    assert sensitive_res["model_status"] == "ready"
+    assert len(strict_res["detections"]) <= len(sensitive_res["detections"])
+    assert len(sensitive_res["detections"]) >= 1
+    for det in sensitive_res["detections"]:
+        assert det["confidence"] >= 0.10
+        assert len(det["bbox"]) == 4
 
 
 if __name__ == "__main__":

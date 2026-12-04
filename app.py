@@ -40,9 +40,9 @@ PALETTE = {
 }
 
 _CATEGORY_STYLES: dict[str, tuple[str, str, str]] = {
-    "urgency": ("rgba(94, 104, 85, 0.22)", "#5E6855", "Urgency"),
-    "harvesting": ("#5E6855", "#F2EFEA", "Credential Harvesting"),
-    "authority": ("rgba(171, 181, 162, 0.45)", "#5E6855", "Authority Impersonation"),
+    "urgency": ("#FEE2E2", "#B91C1C", "Urgency"),
+    "harvesting": ("#FFEDD5", "#C2410C", "Credential Harvesting"),
+    "authority": ("#FEF3C7", "#92400E", "Authority Impersonation"),
 }
 
 _SIDEBAR_PAGES = (
@@ -56,10 +56,10 @@ _SIDEBAR_PAGES = (
 )
 
 _RISK_COLORS: dict[str, tuple[str, str, str]] = {
-    "CRITICAL": ("#5E6855", "#5E6855", "#F2EFEA"),
-    "HIGH": ("#5E6855", "rgba(94, 104, 85, 0.22)", "#5E6855"),
-    "MEDIUM": ("#5E6855", "rgba(171, 181, 162, 0.42)", "#5E6855"),
-    "LOW": ("#ABB5A2", "rgba(171, 181, 162, 0.28)", "#5E6855"),
+    "CRITICAL": ("#B91C1C", "#DC2626", "#FFFFFF"),
+    "HIGH": ("#EA580C", "#FFEDD5", "#9A3412"),
+    "MEDIUM": ("#D97706", "#FEF3C7", "#92400E"),
+    "LOW": ("#2E7D32", "#DCFCE7", "#166534"),
 }
 
 
@@ -69,11 +69,20 @@ def classify_alert_style(
     unverified_login_portal: bool = False,
     classification_label: Optional[str] = None,
 ) -> dict[str, str]:
-    """Map fusion risk level and verdict to palette-harmonized alert styling."""
+    """Map fusion risk level and verdict to Green -> Amber -> Orange -> Crimson Red alert styling."""
     level = (risk_level or "").upper()
     verdict = (overall_verdict or "").upper()
 
-    if level in {"CRITICAL", "HIGH"} or verdict == "PHISHING":
+    if level == "CRITICAL":
+        title = classification_label or f"CRITICAL RISK — {verdict or 'PHISHING'} ({level})"
+        return {
+            "tone": "red",
+            "title": title,
+            "bg": "#FEF2F2",
+            "border": "#DC2626",
+            "text": "#991B1B",
+        }
+    if level == "HIGH" or verdict == "PHISHING":
         if classification_label:
             title = classification_label
         elif unverified_login_portal:
@@ -83,9 +92,9 @@ def classify_alert_style(
         return {
             "tone": "red",
             "title": title,
-            "bg": "rgba(94, 104, 85, 0.16)",
-            "border": "#5E6855",
-            "text": "#5E6855",
+            "bg": "#FFF7ED",
+            "border": "#EA580C",
+            "text": "#9A3412",
         }
     if level == "MEDIUM" or verdict == "SUSPICIOUS":
         if classification_label:
@@ -97,16 +106,16 @@ def classify_alert_style(
         return {
             "tone": "yellow",
             "title": title,
-            "bg": "rgba(171, 181, 162, 0.32)",
-            "border": "#5E6855",
-            "text": "#5E6855",
+            "bg": "#FFFBEB",
+            "border": "#D97706",
+            "text": "#92400E",
         }
     return {
         "tone": "green",
         "title": classification_label or f"SAFE — {verdict or 'BENIGN'} ({level or 'LOW'})",
-        "bg": "rgba(171, 181, 162, 0.20)",
-        "border": "#ABB5A2",
-        "text": "#5E6855",
+        "bg": "#F0FDF4",
+        "border": "#2E7D32",
+        "text": "#166534",
     }
 
 
@@ -125,14 +134,14 @@ def draw_detections_on_image(
     line_width = max(3, min(annotated.size) // 180)
 
     if domain_match is False:
-        box_color = "#5E6855"
-        text_fill = "#F2EFEA"
+        box_color = "#DC2626"
+        text_fill = "#FFFFFF"
     elif domain_match is True:
-        box_color = "#ABB5A2"
-        text_fill = "#5E6855"
+        box_color = "#2E7D32"
+        text_fill = "#FFFFFF"
     else:
-        box_color = "#ABB5A2"
-        text_fill = "#5E6855"
+        box_color = "#D97706"
+        text_fill = "#FFFFFF"
 
     for det in detections:
         bbox = det.get("bbox")
@@ -817,8 +826,8 @@ def _render_left_sidebar(integrity: dict[str, Any], api_online: bool) -> None:
 
         st.markdown("<div class='sz-sidebar-section'>System Telemetry</div>", unsafe_allow_html=True)
         sys_ok = integrity.get("overall_system_status") == "Operational"
-        dot_color = "#ABB5A2" if sys_ok else "#F2EFEA"
-        border_color = "#ABB5A2" if sys_ok else "#F2EFEA"
+        dot_color = "#22C55E" if sys_ok else "#F59E0B"
+        border_color = "#ABB5A2" if sys_ok else "#F59E0B"
         status_title = "SYSTEM ONLINE" if sys_ok else "DEGRADED MODE"
         api_note = "FastAPI Connected" if api_online else "Standalone Pipeline"
         st.markdown(
@@ -977,11 +986,12 @@ def _render_dashboard_overview(
             unsafe_allow_html=True,
         )
     with c3:
+        threat_val_color = "#DC2626" if phishing_scans > 0 else "#5E6855"
         st.markdown(
             f"<div class='sz-card'>"
             f"<div class='sz-kpi-label'>Threats Detected</div>"
-            f"<div class='sz-kpi-value' style='color:#5E6855;'>{phishing_scans}</div>"
-            f"<div class='sz-kpi-sub'>{_risk_pill_html('HIGH', f'{critical_scans} Critical')}</div>"
+            f"<div class='sz-kpi-value' style='color:{threat_val_color};'>{phishing_scans}</div>"
+            f"<div class='sz-kpi-sub'>{_risk_pill_html('CRITICAL' if critical_scans else 'HIGH', f'{critical_scans} Critical')}</div>"
             f"</div>",
             unsafe_allow_html=True,
         )
@@ -990,7 +1000,7 @@ def _render_dashboard_overview(
         st.markdown(
             f"<div class='sz-card'>"
             f"<div class='sz-kpi-label'>Safe Websites</div>"
-            f"<div class='sz-kpi-value' style='color:#5E6855;'>{safe_scans}</div>"
+            f"<div class='sz-kpi-value' style='color:#2E7D32;'>{safe_scans}</div>"
             f"<div>{_risk_pill_html('LOW', safe_pct)}</div>"
             f"</div>",
             unsafe_allow_html=True,
@@ -1010,11 +1020,11 @@ def _render_dashboard_overview(
             else "<span class='sz-pill' style='color:#F2EFEA;background:#5E6855;border:1px solid #5E6855;'>DEGRADED</span>"
         )
         rows = [
-            ("FastAPI Backend", integrity["fastapi_status"], "#ABB5A2" if api_online else "#5E6855"),
-            ("YOLOv8 Logo Model", integrity["yolov8_status"], "#ABB5A2" if integrity["yolov8_ready"] else "#5E6855"),
-            ("DistilBERT NLP", integrity["distilbert_status"], "#ABB5A2" if integrity["distilbert_onnx_ready"] else "#5E6855"),
-            ("OCR Engine", integrity["ocr_status"], "#ABB5A2" if integrity["ocr_ready"] else "#5E6855"),
-            ("Ollama AI Narrator", integrity["ollama_status"], "#ABB5A2" if integrity.get("ollama_online") else "#5E6855"),
+            ("FastAPI Backend", integrity["fastapi_status"], "#22C55E" if api_online else "#D97706"),
+            ("YOLOv8 Logo Model", integrity["yolov8_status"], "#22C55E" if integrity["yolov8_ready"] else "#DC2626"),
+            ("DistilBERT NLP", integrity["distilbert_status"], "#22C55E" if integrity["distilbert_onnx_ready"] else "#D97706"),
+            ("OCR Engine", integrity["ocr_status"], "#22C55E" if integrity["ocr_ready"] else "#D97706"),
+            ("Ollama AI Narrator", integrity["ollama_status"], "#22C55E" if integrity.get("ollama_online") else "#5E6855"),
         ]
         rows_html = "".join(
             f"<div class='sz-row-item'>"
@@ -1080,7 +1090,7 @@ def _render_dashboard_overview(
                         "Category:N",
                         scale=alt.Scale(
                             domain=["Safe", "Suspicious", "Phishing"],
-                            range=["#ABB5A2", "rgba(94, 104, 85, 0.62)", "#5E6855"],
+                            range=["#2E7D32", "#D97706", "#DC2626"],
                         ),
                         legend=alt.Legend(orient="top", labelColor="#5E6855", title=None),
                     ),
@@ -1207,12 +1217,12 @@ def _render_analysis_result(result: dict[str, Any], raw_image_bytes: Optional[by
         f"<div style='background:{alert_style['bg']};border:1px solid {alert_style['border']};"
         f"border-left:6px solid {alert_style['border']};border-radius:14px;padding:18px 22px;margin:12px 0 18px 0;'>"
         f"<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;'>"
-        f"<span style='font-size:1.15rem;font-weight:800;color:#5E6855;'>{html.escape(alert_style['title'])}</span>"
-        f"<span style='font-size:0.9rem;font-weight:700;color:#5E6855;'>Threat Score: {threat_score} / 100 &nbsp;·&nbsp; Classification: {html.escape(risk_level)}</span>"
+        f"<span style='font-size:1.15rem;font-weight:800;color:{alert_style['text']};'>{html.escape(alert_style['title'])}</span>"
+        f"<span style='font-size:0.9rem;font-weight:700;color:{alert_style['text']};'>Threat Score: {threat_score} / 100 &nbsp;·&nbsp; Classification: {html.escape(risk_level)}</span>"
         f"</div>"
-        f"<div style='font-size:0.98rem;line-height:1.6;color:#5E6855;margin-bottom:10px;'>{html.escape(result.get('threat_summary', ''))}</div>"
-        f"<div style='font-size:0.86rem;color:#5E6855;'><strong>Recommended Action:</strong> {html.escape(recommended_action)}</div>"
-        f"<div style='font-size:0.78rem;color:rgba(94,104,85,0.78);margin-top:8px;'>"
+        f"<div style='font-size:0.98rem;line-height:1.6;color:{alert_style['text']};margin-bottom:10px;'>{html.escape(result.get('threat_summary', ''))}</div>"
+        f"<div style='font-size:0.86rem;color:{alert_style['text']};'><strong>Recommended Action:</strong> {html.escape(recommended_action)}</div>"
+        f"<div style='font-size:0.78rem;color:rgba(94,104,85,0.85);margin-top:8px;'>"
         f"Scan ID: <code>{html.escape(str(result.get('scan_id', 'Live')))}</code> &nbsp;|&nbsp; "
         f"AI Engine: <code>{html.escape(str(result.get('ai_engine', 'unknown')))}</code></div>"
         f"</div>",
@@ -1233,7 +1243,7 @@ def _render_analysis_result(result: dict[str, Any], raw_image_bytes: Optional[by
             meta.append("Cues: " + ", ".join(f"`{c}`" for c in sorted(cues)))
         if meta:
             st.markdown(" | ".join(meta))
-        st.caption("Highlight Legend: Olive Tint = Urgency | Deep Olive = Credential Harvesting | Sage Green = Authority")
+        st.caption("Highlight Legend: Red = Urgency | Orange = Credential Harvesting | Amber = Authority Impersonation")
         highlighted_html = render_highlighted_email_html(email_text, email_info.get("matched_keywords"))
         st.markdown(
             f"<div style='border:1px solid rgba(94,104,85,0.24);border-radius:10px;padding:12px;background:#F2EFEA;'>{highlighted_html}</div>",
@@ -1441,14 +1451,41 @@ def _render_threat_analysis_page(api_url: str, use_api: bool, capture_screenshot
         )
 
         confidence_pct = st.slider(
-            "Logo Detection Sensitivity",
+            "🎯 Logo Detection Sensitivity",
             min_value=5,
             max_value=95,
             value=25,
             step=5,
             format="%d%%",
+            help="Minimum AI certainty required to detect a brand logo. Lower values catch small/blurry logos; higher values suppress false positives.",
         )
         confidence = round(confidence_pct / 100.0, 2)
+
+        if confidence <= 0.15:
+            st.markdown(
+                "<div style='background:#FFFBEB;border:1px solid #D97706;border-left:4px solid #D97706;"
+                "border-radius:8px;padding:7px 10px;font-size:0.79rem;color:#92400E;margin-bottom:6px;'>"
+                "<strong>🔍 High Sensitivity (5%–15%):</strong> Catches small, faint, or cropped logos; may increase false matches on noisy pages."
+                "</div>",
+                unsafe_allow_html=True,
+            )
+        elif confidence >= 0.60:
+            st.markdown(
+                "<div style='background:#F0FDF4;border:1px solid #2E7D32;border-left:4px solid #2E7D32;"
+                "border-radius:8px;padding:7px 10px;font-size:0.79rem;color:#166534;margin-bottom:6px;'>"
+                "<strong>🛡️ Strict Mode (60%–95%):</strong> Only flags high-certainty official brand logos; minimizes false alarms."
+                "</div>",
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                "<div style='background:rgba(171,181,162,0.25);border:1px solid #5E6855;border-left:4px solid #5E6855;"
+                "border-radius:8px;padding:7px 10px;font-size:0.79rem;color:#5E6855;margin-bottom:6px;'>"
+                "<strong>⚖️ Balanced Mode (20%–55%, Recommended):</strong> Optimal default threshold balancing recall and precision."
+                "</div>",
+                unsafe_allow_html=True,
+            )
+        st.caption("Modes: **High Sensitivity** (≤15%) · **Balanced** (20%–55%) · **Strict** (≥60%)")
 
     def reset_inputs() -> None:
         st.session_state["email_input"] = ""
@@ -1828,6 +1865,7 @@ def main() -> None:
         _render_reports_page(api_url=api_url, use_api=use_api)
     elif active_page == "Settings":
         _render_settings_page(integrity=integrity, api_online=api_online)
+
 
 
 if __name__ == "__main__":

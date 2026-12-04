@@ -169,23 +169,14 @@ def analyze_image(
     detections: list[dict[str, Any]] = []
 
     if model_available:
-        model = _load_model(str(model_file.resolve()))
-        if model is not None:
-            prediction = model.predict(source=str(image_path), conf=confidence, verbose=False)[0]
-            for box in prediction.boxes:
-                class_id = int(box.cls[0].item())
-                score = float(box.conf[0].item())
-                coordinates = [round(float(value), 2) for value in box.xyxy[0].tolist()]
-                brand = classes[class_id] if class_id < len(classes) else str(class_id)
-                detections.append(
-                    {
-                        "brand_detected": brand,
-                        "confidence": round(score, 4),
-                        "bbox": coordinates,
-                        "class_id": class_id,
-                    }
-                )
-        else:
+        detections = _run_yolo_inference(
+            image_path=image_path,
+            model_file=model_file,
+            classes=classes,
+            confidence=confidence,
+        )
+        if detections is None:
+            detections = []
             model_available = False
 
     best = max(detections, key=lambda item: item["confidence"], default=None)
@@ -208,6 +199,175 @@ def analyze_image(
         "login_cues_detected": visual_cues["login_cues_detected"],
         "has_login_form_cues": visual_cues["has_login_form_cues"],
     }
+
+
+def _run_yolo_inference(
+    *,
+    image_path: str | Path,
+    model_file: Path,
+    classes: list[str],
+    confidence: float,
+) -> list[dict[str, Any]] | None:
+    """Run logo detection using ultralytics if available, else pure onnxruntime."""
+    resolved = str(model_file.resolve())
+    model = _load_model(resolved)
+    if model is not None:
+        detections: list[dict[str, Any]] = []
+        prediction = model.predict(source=str(image_path), conf=confidence, verbose=False)[0]
+        for box in prediction.boxes:
+            class_id = int(box.cls[0].item())
+            score = float(box.conf[0].item())
+            coordinates = [round(float(value), 2) for value in box.xyxy[0].tolist()]
+            brand = classes[class_id] if class_id < len(classes) else str(class_id)
+            detections.append(
+                {
+                    "brand_detected": brand,
+                    "confidence": round(score, 4),
+                    "bbox": coordinates,
+                    "class_id": class_id,
+                }
+            )
+        return detections
+
+    if model_file.suffix.lower() != ".onnx":
+        return None
+    return _predict_onnx_yolo(
+        image_path=image_path,
+        model_path=resolved,
+        classes=classes,
+        confidence=confidence,
+    )
+
+
+@lru_cache(maxsize=2)
+def _load_onnx_session(model_path: str):
+    """Load an ONNX Runtime InferenceSession once per process."""
+    try:
+        import onnxruntime as ort
+
+        return ort.InferenceSession(model_path, providers=["CPUExecutionProvider"])
+    except Exception:
+        return None
+
+
+def _nms_boxes(boxes: Any, scores: Any, iou_threshold: float = 0.45) -> list[int]:
+    """Pure-NumPy non-maximum suppression returning kept indices."""
+    import numpy as np
+
+    if len(boxes) == 0:
+        return []
+    x1 = boxes[:, 0]
+    y1 = boxes[:, 1]
+    x2 = boxes[:, 2]
+    y2 = boxes[:, 3]
+    areas = np.maximum(0.0, x2 - x1) * np.maximum(0.0, y2 - y1)
+    order = scores.argsort()[::-1]
+    keep: list[int] = []
+    while order.size > 0:
+        i = int(order[0])
+        keep.append(i)
+        if order.size == 1:
+            break
+        xx1 = np.maximum(x1[i], x1[order[1:]])
+        yy1 = np.maximum(y1[i], y1[order[1:]])
+        xx2 = np.minimum(x2[i], x2[order[1:]])
+        yy2 = np.minimum(y2[i], y2[order[1:]])
+        inter = np.maximum(0.0, xx2 - xx1) * np.maximum(0.0, yy2 - yy1)
+        union = areas[i] + areas[order[1:]] - inter
+        iou = np.where(union > 0.0, inter / union, 0.0)
+        order = order[np.where(iou <= iou_threshold)[0] + 1]
+    return keep
+
+
+def _predict_onnx_yolo(
+    *,
+    image_path: str | Path,
+    model_path: str,
+    classes: list[str],
+    confidence: float,
+    iou_threshold: float = 0.45,
+) -> list[dict[str, Any]] | None:
+    """Run YOLOv8 ONNX inference with letterboxing and NMS using onnxruntime + NumPy."""
+    session = _load_onnx_session(model_path)
+    if session is None:
+        return None
+
+    import numpy as np
+
+    input_meta = session.get_inputs()[0]
+    input_shape = input_meta.shape
+    target_h = int(input_shape[2]) if len(input_shape) >= 4 and isinstance(input_shape[2], int) else 320
+    target_w = int(input_shape[3]) if len(input_shape) >= 4 and isinstance(input_shape[3], int) else 320
+
+    with Image.open(image_path) as raw_img:
+        rgb_img = raw_img.convert("RGB")
+        orig_w, orig_h = rgb_img.size
+
+        scale = min(target_w / orig_w, target_h / orig_h)
+        new_w = max(1, int(round(orig_w * scale)))
+        new_h = max(1, int(round(orig_h * scale)))
+        resized = rgb_img.resize((new_w, new_h), Image.Resampling.BILINEAR)
+
+        pad_x = (target_w - new_w) / 2.0
+        pad_y = (target_h - new_h) / 2.0
+        canvas = Image.new("RGB", (target_w, target_h), (114, 114, 114))
+        canvas.paste(resized, (int(round(pad_x)), int(round(pad_y))))
+
+    tensor = np.asarray(canvas, dtype=np.float32) / 255.0
+    tensor = np.transpose(tensor, (2, 0, 1))[None, ...]
+
+    outputs = session.run(None, {input_meta.name: tensor})[0]
+    preds = np.squeeze(outputs, axis=0)
+    if preds.ndim == 2 and preds.shape[0] < preds.shape[1]:
+        preds = preds.T  # [anchors, 4 + num_classes]
+
+    if preds.ndim != 2 or preds.shape[1] <= 4:
+        return []
+
+    class_probs = preds[:, 4:]
+    class_ids = np.argmax(class_probs, axis=1)
+    scores = class_probs[np.arange(len(preds)), class_ids]
+
+    mask = scores >= float(confidence)
+    if not np.any(mask):
+        return []
+
+    filtered_boxes = preds[mask, :4]
+    filtered_scores = scores[mask]
+    filtered_classes = class_ids[mask]
+
+    cx = filtered_boxes[:, 0]
+    cy = filtered_boxes[:, 1]
+    bw = filtered_boxes[:, 2]
+    bh = filtered_boxes[:, 3]
+
+    x1 = np.clip((cx - bw / 2.0 - pad_x) / scale, 0.0, float(orig_w))
+    y1 = np.clip((cy - bh / 2.0 - pad_y) / scale, 0.0, float(orig_h))
+    x2 = np.clip((cx + bw / 2.0 - pad_x) / scale, 0.0, float(orig_w))
+    y2 = np.clip((cy + bh / 2.0 - pad_y) / scale, 0.0, float(orig_h))
+    xyxy = np.stack([x1, y1, x2, y2], axis=1)
+
+    detections: list[dict[str, Any]] = []
+    for cls_id in np.unique(filtered_classes):
+        cls_mask = filtered_classes == cls_id
+        cls_boxes = xyxy[cls_mask]
+        cls_scores = filtered_scores[cls_mask]
+        for idx in _nms_boxes(cls_boxes, cls_scores, iou_threshold=iou_threshold):
+            box = cls_boxes[idx]
+            score = float(cls_scores[idx])
+            cid = int(cls_id)
+            brand = classes[cid] if cid < len(classes) else str(cid)
+            detections.append(
+                {
+                    "brand_detected": brand,
+                    "confidence": round(score, 4),
+                    "bbox": [round(float(v), 2) for v in box.tolist()],
+                    "class_id": cid,
+                }
+            )
+
+    detections.sort(key=lambda item: item["confidence"], reverse=True)
+    return detections
 
 
 @lru_cache(maxsize=2)
