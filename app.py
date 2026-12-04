@@ -226,7 +226,8 @@ def _local_system_integrity() -> dict[str, Any]:
         return backend_fn()
 
     yolo_ready = Path("models/brand_logo_detector.int8.onnx").is_file()
-    distilbert_ready = Path("models/distilbert_phishing").is_dir()
+    distilbert_onnx = Path("models/email_classifier_int8.onnx").is_file()
+    distilbert_ready = distilbert_onnx or Path("models/distilbert_phishing").is_dir()
 
     ocr_status = "Missing"
     ocr_ready = False
@@ -259,7 +260,7 @@ def _local_system_integrity() -> dict[str, Any]:
         "yolov8_ready": yolo_ready,
         "yolov8_status": "Loaded (INT8 ONNX)" if yolo_ready else "Model File Missing",
         "distilbert_onnx_ready": distilbert_ready,
-        "distilbert_status": "Loaded" if distilbert_ready else "Heuristic Fallback Active",
+        "distilbert_status": "Loaded (INT8 ONNX)" if distilbert_onnx else ("Loaded" if distilbert_ready else "Heuristic Fallback Active"),
         "ocr_ready": ocr_ready,
         "ocr_status": ocr_status,
         "ollama_online": ollama_online,
@@ -659,6 +660,60 @@ def _inject_soc_theme() -> None:
         div.stButton > button[kind="primary"]:hover p,
         div.stButton > button[kind="primary"]:hover span {
             color: #5E6855 !important;
+        }
+        /* Targeted override ONLY for New Deep Scan / Go to Deep Scan shortcut buttons */
+        [class*="st-key-header_deep_scan"] button,
+        [class*="st-key-empty_deep_scan"] button {
+            background: #2563EB !important;
+            border: 1px solid #1D4ED8 !important;
+            color: #FFFFFF !important;
+            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28) !important;
+        }
+        [class*="st-key-header_deep_scan"] button p,
+        [class*="st-key-header_deep_scan"] button span,
+        [class*="st-key-empty_deep_scan"] button p,
+        [class*="st-key-empty_deep_scan"] button span {
+            color: #FFFFFF !important;
+        }
+        [class*="st-key-header_deep_scan"] button:hover,
+        [class*="st-key-empty_deep_scan"] button:hover {
+            background: #1D4ED8 !important;
+            border-color: #1E40AF !important;
+            color: #FFFFFF !important;
+            box-shadow: 0 6px 18px rgba(29, 78, 216, 0.38) !important;
+        }
+        /* Targeted override ONLY for New Deep Scan / Go to Deep Scan shortcut buttons */
+        [class*="st-key-header_deep_scan"] button,
+        [class*="st-key-empty_deep_scan"] button {
+            background: #2563EB !important;
+            border: 1px solid #1D4ED8 !important;
+            color: #FFFFFF !important;
+            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28) !important;
+        }
+        [class*="st-key-header_deep_scan"] button p,
+        [class*="st-key-header_deep_scan"] button span,
+        [class*="st-key-empty_deep_scan"] button p,
+        [class*="st-key-empty_deep_scan"] button span {
+            color: #FFFFFF !important;
+        }
+        [class*="st-key-header_deep_scan"] button:hover,
+        [class*="st-key-empty_deep_scan"] button:hover {
+            background: #1D4ED8 !important;
+            border-color: #1E40AF !important;
+            color: #FFFFFF !important;
+            box-shadow: 0 6px 18px rgba(29, 78, 216, 0.38) !important;
+        }
+        [class*="st-key-header_deep_scan"] button:hover p,
+        [class*="st-key-header_deep_scan"] button:hover span,
+        [class*="st-key-empty_deep_scan"] button:hover p,
+        [class*="st-key-empty_deep_scan"] button:hover span {
+            color: #FFFFFF !important;
+        }
+        [class*="st-key-header_deep_scan"] button:hover p,
+        [class*="st-key-header_deep_scan"] button:hover span,
+        [class*="st-key-empty_deep_scan"] button:hover p,
+        [class*="st-key-empty_deep_scan"] button:hover span {
+            color: #FFFFFF !important;
         }
         /* Main-area secondary & download buttons: Sage Green tint with Deep Olive text */
         div.stButton > button[kind="secondary"], div.stDownloadButton > button {
@@ -1392,11 +1447,25 @@ def _render_analysis_result(result: dict[str, Any], raw_image_bytes: Optional[by
 
     with r3_c3:
         st.subheader("7. Fusion Engine Assessment")
+        verdict_str = str(result.get("overall_verdict", "BENIGN")).upper()
         st.markdown(
-            f"- **Threat Classification:** `{risk_level}`\n"
-            f"- **Overall Verdict:** `{result.get('overall_verdict', 'BENIGN')}`\n"
-            f"- **Final Threat Score:** `{threat_score} / 100`\n"
-            f"- **AI Narrator:** `{result.get('ai_engine', 'unknown')}`"
+            f"<div style='background:{alert_style['bg']};border:1.5px solid {alert_style['border']};"
+            f"border-left:5px solid {alert_style['border']};border-radius:12px;padding:14px 16px;margin-bottom:10px;"
+            f"box-shadow:0 6px 18px rgba(94,104,85,0.10);'>"
+            f"<div style='display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:6px;flex-wrap:wrap;'>"
+            f"<span style='font-size:0.78rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:{alert_style['text']};'>Final Verdict</span>"
+            f"{_risk_pill_html(risk_level, f'{verdict_str} · {risk_level}')}"
+            f"</div>"
+            f"<div style='font-size:1.55rem;font-weight:800;color:{alert_style['text']};line-height:1.15;margin-bottom:10px;'>"
+            f"{threat_score} <span style='font-size:0.88rem;font-weight:600;opacity:0.82;'>/ 100 Threat Score</span>"
+            f"</div>"
+            f"<div style='font-size:0.85rem;color:{alert_style['text']};line-height:1.6;'>"
+            f"<div><strong>Threat Classification:</strong> {html.escape(risk_level)}</div>"
+            f"<div><strong>Overall Verdict:</strong> {html.escape(verdict_str)}</div>"
+            f"<div><strong>AI Narrator:</strong> <code>{html.escape(str(result.get('ai_engine', 'unknown')))}</code></div>"
+            f"</div>"
+            f"</div>",
+            unsafe_allow_html=True,
         )
         st.info(f"**Recommended Action:** {recommended_action}")
 

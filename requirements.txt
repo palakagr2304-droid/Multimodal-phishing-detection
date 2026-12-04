@@ -4,6 +4,7 @@ uvicorn[standard]
 python-multipart
 Pillow
 pytesseract
+rapidocr-onnxruntime
 requests
 onnxruntime
 tldextract

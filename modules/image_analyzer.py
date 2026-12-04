@@ -92,6 +92,22 @@ def extract_text_from_image(image_path: str | Path) -> dict[str, Any]:
 
     if not ocr_available:
         try:
+            from rapidocr_onnxruntime import RapidOCR
+
+            ocr = _get_rapidocr_engine(RapidOCR)
+            result_lines, _ = ocr(str(image_path))
+            if result_lines:
+                extracted_text = "\n".join(
+                    str(item[1]).strip() for item in result_lines if len(item) >= 2 and str(item[1]).strip()
+                )
+            ocr_available = True
+            ocr_engine = "rapidocr"
+            ocr_error = None
+        except Exception:
+            pass
+
+    if not ocr_available:
+        try:
             import easyocr  # type: ignore
 
             reader = _get_easyocr_reader(easyocr)
@@ -146,6 +162,11 @@ def inspect_visual_login_cues(image_path: str | Path) -> dict[str, Any]:
         "login_cues_detected": result["login_cues_detected"],
         "has_login_form_cues": result["has_login_form_cues"],
     }
+
+
+@lru_cache(maxsize=1)
+def _get_rapidocr_engine(rapidocr_cls: Any):
+    return rapidocr_cls()
 
 
 @lru_cache(maxsize=1)

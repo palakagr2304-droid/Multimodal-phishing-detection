@@ -574,6 +574,7 @@ def test_ocr_extraction_failure_graceful_fallback(tmp_path, monkeypatch):
         "pytesseract",
         types.SimpleNamespace(image_to_string=raise_ocr_error),
     )
+    monkeypatch.setitem(sys.modules, "rapidocr_onnxruntime", None)
 
     result = analyze_image(image_path, model_path=None)
     assert result["ocr_available"] is False
