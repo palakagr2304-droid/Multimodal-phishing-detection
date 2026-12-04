@@ -20,15 +20,79 @@ _DOMAIN_EXTRACTOR = tldextract.TLDExtract(suffix_list_urls=())
 
 # Add domains here only after verifying that the brand uses them.
 OFFICIAL_DOMAINS: dict[str, tuple[str, ...]] = {
-    "google": ("google.com",),
-    "microsoft": ("microsoft.com", "live.com", "office.com"),
+    "google": ("google.com", "accounts.google.com", "gmail.com"),
+    "microsoft": ("microsoft.com", "live.com", "office.com", "outlook.com", "microsoftonline.com"),
     "okta": ("okta.com", "okta-emea.com"),
     "paypal": ("paypal.com",),
     "amazon": ("amazon.com", "amazon.co.uk", "amazon.de", "amazon.in"),
     "netflix": ("netflix.com",),
     "apple": ("apple.com", "icloud.com"),
     "bank of america": ("bankofamerica.com",),
+    "chase": ("chase.com", "jpmorganchase.com"),
+    "wells fargo": ("wellsfargo.com",),
+    "citibank": ("citi.com", "citibank.com"),
+    "hsbc": ("hsbc.com", "hsbc.co.uk"),
+    "hdfc bank": ("hdfcbank.com",),
+    "icici bank": ("icicibank.com",),
+    "sbi": ("onlinesbi.sbi", "sbi.co.in", "onlinesbi.com"),
+    "capital one": ("capitalone.com",),
+    "american express": ("americanexpress.com", "amex.com"),
+    "meta": ("meta.com",),
+    "facebook": ("facebook.com", "fb.com"),
+    "instagram": ("instagram.com",),
+    "linkedin": ("linkedin.com",),
+    "whatsapp": ("whatsapp.com",),
+    "github": ("github.com",),
+    "adobe": ("adobe.com",),
+    "docusign": ("docusign.com", "docusign.net"),
+    "dropbox": ("dropbox.com",),
+    "zoom": ("zoom.us", "zoom.com"),
+    "slack": ("slack.com",),
+    "salesforce": ("salesforce.com",),
+    "stripe": ("stripe.com",),
+    "spotify": ("spotify.com",),
+    "walmart": ("walmart.com",),
+    "fedex": ("fedex.com",),
+    "dhl": ("dhl.com",),
+    "ups": ("ups.com",),
 }
+
+# Acronyms that should only match when uppercase in OCR/text to avoid common-word collisions.
+_CASE_SENSITIVE_BRANDS: frozenset[str] = frozenset({"ups", "sbi", "dhl", "hsbc"})
+
+
+def extract_brand_mentions(
+    text: str,
+    trusted_brands: dict[str, tuple[str, ...]] | None = None,
+) -> list[str]:
+    """Identify known trusted brand names mentioned in OCR or message text."""
+    if not isinstance(text, str) or not text.strip():
+        return []
+    catalog = get_trusted_brand_domains(trusted_brands)
+    mentions: list[str] = []
+    # Match longer names first (e.g., "bank of america", "hdfc bank") before shorter aliases.
+    for brand_key in sorted(catalog.keys(), key=len, reverse=True):
+        flags = 0 if brand_key in _CASE_SENSITIVE_BRANDS else re.IGNORECASE
+        pattern_text = brand_key.upper() if brand_key in _CASE_SENSITIVE_BRANDS else re.escape(brand_key)
+        if re.search(rf"(?<![a-z0-9]){pattern_text}(?![a-z0-9])", text, flags=flags):
+            display = brand_key.upper() if brand_key in {"hsbc", "sbi", "dhl", "ups"} else brand_key.title()
+            if brand_key == "paypal":
+                display = "PayPal"
+            elif brand_key == "github":
+                display = "GitHub"
+            elif brand_key == "docusign":
+                display = "DocuSign"
+            elif brand_key == "linkedin":
+                display = "LinkedIn"
+            elif brand_key == "whatsapp":
+                display = "WhatsApp"
+            elif brand_key == "hdfc bank":
+                display = "HDFC Bank"
+            elif brand_key == "icici bank":
+                display = "ICICI Bank"
+            if display not in mentions:
+                mentions.append(display)
+    return mentions
 
 
 def get_trusted_brand_domains(

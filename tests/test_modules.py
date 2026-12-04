@@ -744,5 +744,73 @@ def test_onnx_logo_detector_runs_and_respects_confidence_threshold(tmp_path):
         assert len(det["bbox"]) == 4
 
 
+def test_ocr_brand_mention_auto_verification_for_expanded_brands(monkeypatch):
+    import io
+    from fastapi.testclient import TestClient
+    import backend
+    from modules.url_analyzer import extract_brand_mentions
+
+    assert "Chase" in extract_brand_mentions("Welcome to Chase Online Banking")
+    assert "HDFC Bank" in extract_brand_mentions("HDFC Bank NetBanking Login")
+    assert "DocuSign" in extract_brand_mentions("Review your DocuSign document")
+    assert "UPS" not in extract_brand_mentions("Daily sign ups and follow ups")
+    assert "UPS" in extract_brand_mentions("UPS Delivery Notice")
+
+    def fake_chase_ocr_image(image_path, *, confidence=0.25):
+        return {
+            "brand_detected": None,
+            "confidence": None,
+            "bbox": None,
+            "detections": [],
+            "classes": ["Google", "Microsoft", "Okta", "PayPal", "Amazon", "Netflix", "Apple"],
+            "image": {"width": 200, "height": 120, "format": "PNG", "mode": "RGB"},
+            "model_path": "models/brand_logo_detector.int8.onnx",
+            "model_status": "ready",
+            "ocr_available": True,
+            "ocr_engine": "rapidocr",
+            "ocr_error": None,
+            "extracted_text": "Chase Online Banking\nSign In\nVerify your password",
+            "ocr_brand_mentions": ["Chase"],
+            "ocr_analysis": {
+                "extracted_text": "Chase Online Banking\nSign In\nVerify your password",
+                "ocr_brand_mentions": ["Chase"],
+                "ocr_urgency_score": 0.50,
+                "is_suspicious_ocr_text": True,
+                "risk_indicators": ["Password verification request"],
+                "urgency_indicators": [],
+                "credential_indicators": ["Password verification request"],
+                "matched_phrases": ["Verify your password"],
+                "ocr_result_label": "SUSPICIOUS",
+            },
+            "login_cues_detected": ["sign in", "verify your password"],
+            "has_login_form_cues": True,
+        }
+
+    monkeypatch.setattr(backend, "analyze_image", fake_chase_ocr_image)
+
+    buf = io.BytesIO()
+    Image.new("RGB", (200, 120), "white").save(buf, format="PNG")
+    buf.seek(0)
+
+    client = TestClient(backend.app)
+    resp = client.post(
+        "/analyze",
+        data={
+            "email_text": "",
+            "url": "https://chase-verify-portal.com/login",
+        },
+        files={"screenshot": ("chase.png", buf, "image/png")},
+    )
+
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["claimed_brand"] == "Chase"
+    assert payload["claimed_domain_match"] is False
+    assert payload["brand_verification_status"] == "BRAND_SPOOFING_SUSPECTED"
+    assert payload["risk_level"] == "CRITICAL"
+    assert payload["overall_verdict"] == "PHISHING"
+    assert "Chase" in payload["ocr_analysis"]["ocr_brand_mentions"]
+
+
 if __name__ == "__main__":
     unittest.main()

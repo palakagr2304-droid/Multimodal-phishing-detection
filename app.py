@@ -774,8 +774,15 @@ def _inject_soc_theme() -> None:
         .stTextInput input, .stTextArea textarea, .stSelectbox div[data-baseweb="select"] > div {
             background-color: #F2EFEA !important;
             color: #5E6855 !important;
+            -webkit-text-fill-color: #5E6855 !important;
             border: 1px solid rgba(94, 104, 85, 0.35) !important;
             border-radius: 10px !important;
+        }
+        .stTextInput input:disabled, .stTextArea textarea:disabled {
+            background-color: #F2EFEA !important;
+            color: #5E6855 !important;
+            -webkit-text-fill-color: #5E6855 !important;
+            opacity: 1 !important;
         }
         .stTextInput input::placeholder, .stTextArea textarea::placeholder {
             color: rgba(94, 104, 85, 0.58) !important;
@@ -800,7 +807,7 @@ def _inject_soc_theme() -> None:
             overflow: hidden !important;
             background: #F2EFEA !important;
         }
-        [data-testid="stAlert"] {
+        [data-testid="stAlert"], [data-testid="stAlert"] > div, [data-testid="stAlertContainer"] {
             background-color: rgba(171, 181, 162, 0.22) !important;
             border: 1px solid #5E6855 !important;
             border-radius: 12px !important;
@@ -837,12 +844,12 @@ def _shield_svg_html() -> str:
     return (
         "<div style='display:flex;align-items:center;gap:11px;padding:4px 2px 10px 2px;'>"
         "<div style='width:40px;height:40px;border-radius:12px;"
-        "background:#ABB5A2;border:1px solid #F2EFEA;display:flex;"
-        "align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(171,181,162,0.28);'>"
-        "<svg width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='#5E6855' "
-        "stroke-width='2.3' stroke-linecap='round' stroke-linejoin='round'>"
+        "background:rgba(37,99,235,0.22);border:1px solid #60A5FA;display:flex;"
+        "align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(37,99,235,0.30);'>"
+        "<svg width='24' height='24' viewBox='0 0 24 24' fill='#3B82F6' stroke='#DBEAFE' "
+        "stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>"
         "<path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/>"
-        "<path d='m9 12 2 2 4-4'/>"
+        "<path d='m9 12 2 2 4-4' fill='none' stroke='#FFFFFF' stroke-width='2.2'/>"
         "</svg></div>"
         "<div>"
         "<div style='font-size:1.18rem;font-weight:800;letter-spacing:-0.02em;color:#F2EFEA;line-height:1.1;'>SpoofZero</div>"
@@ -1642,7 +1649,7 @@ def _render_threat_intelligence_page(api_url: str, use_api: bool) -> None:
             {
                 "Brand": brand.title(),
                 "Official Domains": ", ".join(domains),
-                "YOLOv8 Visual Support": "Yes" if brand.casefold() in {b.casefold() for b in yolo_brands} else "Claimed Brand Check",
+                "YOLOv8 Visual Support": "Yes" if brand.casefold() in {b.casefold() for b in yolo_brands} else "OCR + Claimed Brand",
             }
             for brand, domains in sorted(trusted.items())
         ]

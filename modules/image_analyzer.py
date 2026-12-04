@@ -12,6 +12,7 @@ from typing import Any
 from PIL import Image
 
 from modules.email_analyzer import analyze_ocr_text
+from modules.url_analyzer import extract_brand_mentions
 
 
 DEFAULT_CLASSES_PATH = Path("data/brand_logos/classes.txt")
@@ -121,12 +122,14 @@ def extract_text_from_image(image_path: str | Path) -> dict[str, Any]:
 
     if not ocr_available:
         empty_ocr = analyze_ocr_text("")
+        empty_ocr["ocr_brand_mentions"] = []
         return {
             "ocr_available": False,
             "ocr_engine": "unavailable",
             "ocr_error": ocr_error or "No OCR engine binary available.",
             "extracted_text": "",
             "ocr_analysis": empty_ocr,
+            "ocr_brand_mentions": [],
             "login_cues_detected": [],
             "has_login_form_cues": None,
         }
@@ -138,6 +141,8 @@ def extract_text_from_image(image_path: str | Path) -> dict[str, Any]:
             cues.append(cue)
 
     ocr_analysis = analyze_ocr_text(extracted_text)
+    ocr_brands = extract_brand_mentions(extracted_text)
+    ocr_analysis["ocr_brand_mentions"] = ocr_brands
 
     return {
         "ocr_available": True,
@@ -145,6 +150,7 @@ def extract_text_from_image(image_path: str | Path) -> dict[str, Any]:
         "ocr_error": None,
         "extracted_text": extracted_text,
         "ocr_analysis": ocr_analysis,
+        "ocr_brand_mentions": ocr_brands,
         "login_cues_detected": cues,
         "has_login_form_cues": bool(cues),
     }
@@ -159,6 +165,7 @@ def inspect_visual_login_cues(image_path: str | Path) -> dict[str, Any]:
         "ocr_error": result["ocr_error"],
         "extracted_text": result["extracted_text"],
         "ocr_analysis": result["ocr_analysis"],
+        "ocr_brand_mentions": result["ocr_brand_mentions"],
         "login_cues_detected": result["login_cues_detected"],
         "has_login_form_cues": result["has_login_form_cues"],
     }
@@ -217,6 +224,7 @@ def analyze_image(
         "ocr_error": visual_cues["ocr_error"],
         "extracted_text": visual_cues["extracted_text"],
         "ocr_analysis": visual_cues["ocr_analysis"],
+        "ocr_brand_mentions": visual_cues["ocr_brand_mentions"],
         "login_cues_detected": visual_cues["login_cues_detected"],
         "has_login_form_cues": visual_cues["has_login_form_cues"],
     }

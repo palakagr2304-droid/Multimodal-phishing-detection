@@ -216,25 +216,33 @@ def run_multimodal_pipeline(
         )
 
     detected_brand = vision_result.get("brand_detected")
+    ocr_data = dict(vision_result.get("ocr_analysis") or {})
+    ocr_brand_mentions = list(
+        vision_result.get("ocr_brand_mentions") or ocr_data.get("ocr_brand_mentions") or []
+    )
     cleaned_claimed_brand = (
         claimed_brand.strip() if isinstance(claimed_brand, str) and claimed_brand.strip() else None
     )
+    effective_claimed_brand = cleaned_claimed_brand
+    if effective_claimed_brand is None and detected_brand is None and ocr_brand_mentions:
+        effective_claimed_brand = ocr_brand_mentions[0]
+
     url_result = analyze_url(
         url,
         detected_brand=detected_brand,
-        claimed_brand=cleaned_claimed_brand,
+        claimed_brand=effective_claimed_brand,
     )
     brand_verification = url_result.get("brand_verification") or {}
 
     email_result = analyze_email_text(email_text)
     email_result["matched_keywords"] = extract_scam_keywords(email_text)
 
-    ocr_data = dict(vision_result.get("ocr_analysis") or {})
     ocr_summary = {
         "ocr_available": bool(vision_result.get("ocr_available", False)),
         "ocr_engine": vision_result.get("ocr_engine", "unavailable"),
         "ocr_error": vision_result.get("ocr_error"),
         "extracted_text": vision_result.get("extracted_text", ocr_data.get("extracted_text", "")),
+        "ocr_brand_mentions": ocr_brand_mentions,
         "ocr_urgency_score": ocr_data.get("ocr_urgency_score", 0.0),
         "is_suspicious_ocr_text": bool(ocr_data.get("is_suspicious_ocr_text", False)),
         "risk_indicators": list(ocr_data.get("risk_indicators", [])),
@@ -257,7 +265,7 @@ def run_multimodal_pipeline(
         has_screenshot=has_screenshot,
         registered_domain=url_result.get("registered_domain"),
         has_login_form_cues=vision_result.get("has_login_form_cues"),
-        claimed_brand=cleaned_claimed_brand,
+        claimed_brand=effective_claimed_brand,
         claimed_domain_match=brand_verification.get("claimed_domain_match"),
         brand_verification_status=brand_verification.get("status"),
         ocr_text=ocr_summary["extracted_text"] or None,
@@ -293,7 +301,7 @@ def run_multimodal_pipeline(
         "threat_summary": fusion_result["threat_summary"],
         "ai_engine": fusion_result["ai_engine"],
         "brand_detected": detected_brand,
-        "claimed_brand": cleaned_claimed_brand,
+        "claimed_brand": effective_claimed_brand,
         "domain_match": url_result.get("domain_match"),
         "claimed_domain_match": brand_verification.get("claimed_domain_match"),
         "brand_verification_status": brand_verification.get("status"),
