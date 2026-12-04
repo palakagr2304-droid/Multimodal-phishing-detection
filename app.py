@@ -506,18 +506,24 @@ def _inject_soc_theme() -> None:
             min-height: 100vh !important;
             background: #F2EFEA !important;
         }
-        /* Fixed Deep Olive left sidebar with Soft Cream text and Sage Green active navigation */
+        /* Fixed Deep Forest Pine Green left sidebar with crisp white text and mint-emerald accents */
         section[data-testid="stSidebar"] {
             width: 268px !important;
             min-width: 268px !important;
             max-width: 268px !important;
-            background: #5E6855 !important;
-            border-right: 1px solid rgba(171, 181, 162, 0.45) !important;
-            box-shadow: 4px 0 24px rgba(94, 104, 85, 0.18) !important;
+            background: #15261D !important;
+            border-right: 1px solid #2B4637 !important;
+            box-shadow: 4px 0 24px rgba(21, 38, 29, 0.28) !important;
         }
         section[data-testid="stSidebar"] > div:first-child {
             padding: 1.15rem 0.95rem 1rem 0.95rem !important;
-            background: #5E6855 !important;
+            background: #15261D !important;
+        }
+        section[data-testid="stSidebar"] p,
+        section[data-testid="stSidebar"] span,
+        section[data-testid="stSidebar"] label,
+        section[data-testid="stSidebar"] div {
+            color: #F8FAFC;
         }
         [data-testid="stSidebarCollapseButton"], [data-testid="collapsedControl"] {
             display: none !important;
@@ -616,20 +622,20 @@ def _inject_soc_theme() -> None:
             font-weight: 700;
             letter-spacing: 0.11em;
             text-transform: uppercase;
-            color: #ABB5A2;
+            color: #86A394 !important;
             margin: 12px 0 6px 4px;
         }
         .sz-status-box {
-            background: rgba(242, 239, 234, 0.10);
-            border: 1px solid #ABB5A2;
+            background: #1A2E23;
+            border: 1px solid #2B4637;
             border-radius: 12px;
             padding: 10px 12px;
             margin: 10px 0;
-            box-shadow: 0 2px 10px rgba(94, 104, 85, 0.15);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
         }
         .sz-profile-box {
-            background: rgba(242, 239, 234, 0.10);
-            border: 1px solid rgba(171, 181, 162, 0.45);
+            background: #1A2E23;
+            border: 1px solid #2B4637;
             border-radius: 12px;
             padding: 10px 12px;
             margin-bottom: 8px;
@@ -664,10 +670,11 @@ def _inject_soc_theme() -> None:
         /* Targeted override ONLY for New Deep Scan / Go to Deep Scan shortcut buttons */
         [class*="st-key-header_deep_scan"] button,
         [class*="st-key-empty_deep_scan"] button {
-            background: #2563EB !important;
-            border: 1px solid #1D4ED8 !important;
+            background: #059669 !important;
+            border: 1px solid #059669 !important;
+            border-radius: 8px !important;
             color: #FFFFFF !important;
-            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28) !important;
+            box-shadow: 0 2px 6px rgba(5, 150, 105, 0.25) !important;
         }
         [class*="st-key-header_deep_scan"] button p,
         [class*="st-key-header_deep_scan"] button span,
@@ -677,37 +684,10 @@ def _inject_soc_theme() -> None:
         }
         [class*="st-key-header_deep_scan"] button:hover,
         [class*="st-key-empty_deep_scan"] button:hover {
-            background: #1D4ED8 !important;
-            border-color: #1E40AF !important;
+            background: #047857 !important;
+            border-color: #047857 !important;
             color: #FFFFFF !important;
-            box-shadow: 0 6px 18px rgba(29, 78, 216, 0.38) !important;
-        }
-        /* Targeted override ONLY for New Deep Scan / Go to Deep Scan shortcut buttons */
-        [class*="st-key-header_deep_scan"] button,
-        [class*="st-key-empty_deep_scan"] button {
-            background: #2563EB !important;
-            border: 1px solid #1D4ED8 !important;
-            color: #FFFFFF !important;
-            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28) !important;
-        }
-        [class*="st-key-header_deep_scan"] button p,
-        [class*="st-key-header_deep_scan"] button span,
-        [class*="st-key-empty_deep_scan"] button p,
-        [class*="st-key-empty_deep_scan"] button span {
-            color: #FFFFFF !important;
-        }
-        [class*="st-key-header_deep_scan"] button:hover,
-        [class*="st-key-empty_deep_scan"] button:hover {
-            background: #1D4ED8 !important;
-            border-color: #1E40AF !important;
-            color: #FFFFFF !important;
-            box-shadow: 0 6px 18px rgba(29, 78, 216, 0.38) !important;
-        }
-        [class*="st-key-header_deep_scan"] button:hover p,
-        [class*="st-key-header_deep_scan"] button:hover span,
-        [class*="st-key-empty_deep_scan"] button:hover p,
-        [class*="st-key-empty_deep_scan"] button:hover span {
-            color: #FFFFFF !important;
+            box-shadow: 0 4px 10px rgba(5, 150, 105, 0.35) !important;
         }
         [class*="st-key-header_deep_scan"] button:hover p,
         [class*="st-key-header_deep_scan"] button:hover span,
@@ -732,44 +712,56 @@ def _inject_soc_theme() -> None:
             border-color: #5E6855 !important;
             color: #5E6855 !important;
         }
-        /* Sidebar buttons: Soft Cream text on Deep Olive, Sage Green for active nav */
+        /* Sidebar buttons: Forest Pine (#15261D) base, Dark Pine (#1E3328) hover, Emerald-Pine (#21382C) active tab */
         section[data-testid="stSidebar"] div.stButton > button {
             justify-content: flex-start !important;
             padding: 0.52rem 0.85rem !important;
             font-size: 0.88rem !important;
+            border-radius: 10px !important;
         }
-        section[data-testid="stSidebar"] div.stButton > button[kind="primary"] {
-            background: #ABB5A2 !important;
-            border: 1px solid #F2EFEA !important;
-            color: #5E6855 !important;
-            box-shadow: 0 4px 12px rgba(94, 104, 85, 0.25) !important;
+        section[data-testid="stSidebar"] div.stButton > button[kind="primary"],
+        section[data-testid="stSidebar"] div.stButton > button[data-testid="stBaseButton-primary"] {
+            background: #21382C !important;
+            border: 1px solid rgba(52, 211, 153, 0.25) !important;
+            border-left: 3px solid #34D399 !important;
+            color: #34D399 !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18) !important;
         }
         section[data-testid="stSidebar"] div.stButton > button[kind="primary"] p,
-        section[data-testid="stSidebar"] div.stButton > button[kind="primary"] span {
-            color: #5E6855 !important;
+        section[data-testid="stSidebar"] div.stButton > button[kind="primary"] span,
+        section[data-testid="stSidebar"] div.stButton > button[data-testid="stBaseButton-primary"] p,
+        section[data-testid="stSidebar"] div.stButton > button[data-testid="stBaseButton-primary"] span {
+            color: #34D399 !important;
             font-weight: 700 !important;
         }
-        section[data-testid="stSidebar"] div.stButton > button[kind="primary"]:hover {
-            background: #F2EFEA !important;
-            color: #5E6855 !important;
+        section[data-testid="stSidebar"] div.stButton > button[kind="primary"]:hover,
+        section[data-testid="stSidebar"] div.stButton > button[data-testid="stBaseButton-primary"]:hover {
+            background: #1E3328 !important;
+            color: #34D399 !important;
         }
-        section[data-testid="stSidebar"] div.stButton > button[kind="secondary"] {
-            background: rgba(242, 239, 234, 0.08) !important;
-            border: 1px solid rgba(171, 181, 162, 0.35) !important;
-            color: #F2EFEA !important;
+        section[data-testid="stSidebar"] div.stButton > button[kind="secondary"],
+        section[data-testid="stSidebar"] div.stButton > button[data-testid="stBaseButton-secondary"] {
+            background: transparent !important;
+            border: 1px solid rgba(134, 163, 148, 0.22) !important;
+            color: #F8FAFC !important;
         }
         section[data-testid="stSidebar"] div.stButton > button[kind="secondary"] p,
-        section[data-testid="stSidebar"] div.stButton > button[kind="secondary"] span {
-            color: #F2EFEA !important;
+        section[data-testid="stSidebar"] div.stButton > button[kind="secondary"] span,
+        section[data-testid="stSidebar"] div.stButton > button[data-testid="stBaseButton-secondary"] p,
+        section[data-testid="stSidebar"] div.stButton > button[data-testid="stBaseButton-secondary"] span {
+            color: #F8FAFC !important;
         }
-        section[data-testid="stSidebar"] div.stButton > button[kind="secondary"]:hover {
-            background: #ABB5A2 !important;
-            border-color: #ABB5A2 !important;
-            color: #5E6855 !important;
+        section[data-testid="stSidebar"] div.stButton > button[kind="secondary"]:hover,
+        section[data-testid="stSidebar"] div.stButton > button[data-testid="stBaseButton-secondary"]:hover {
+            background: #1E3328 !important;
+            border-color: #2B4637 !important;
+            color: #F8FAFC !important;
         }
         section[data-testid="stSidebar"] div.stButton > button[kind="secondary"]:hover p,
-        section[data-testid="stSidebar"] div.stButton > button[kind="secondary"]:hover span {
-            color: #5E6855 !important;
+        section[data-testid="stSidebar"] div.stButton > button[kind="secondary"]:hover span,
+        section[data-testid="stSidebar"] div.stButton > button[data-testid="stBaseButton-secondary"]:hover p,
+        section[data-testid="stSidebar"] div.stButton > button[data-testid="stBaseButton-secondary"]:hover span {
+            color: #F8FAFC !important;
         }
         .stTextInput input, .stTextArea textarea, .stSelectbox div[data-baseweb="select"] > div {
             background-color: #F2EFEA !important;
@@ -844,16 +836,16 @@ def _shield_svg_html() -> str:
     return (
         "<div style='display:flex;align-items:center;gap:11px;padding:4px 2px 10px 2px;'>"
         "<div style='width:40px;height:40px;border-radius:12px;"
-        "background:rgba(37,99,235,0.22);border:1px solid #60A5FA;display:flex;"
-        "align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(37,99,235,0.30);'>"
-        "<svg width='24' height='24' viewBox='0 0 24 24' fill='#3B82F6' stroke='#DBEAFE' "
-        "stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'>"
+        "background:#1A2E23;border:1px solid #34D399;display:flex;"
+        "align-items:center;justify-content:center;box-shadow:0 4px 14px rgba(52,211,153,0.22);'>"
+        "<svg width='23' height='23' viewBox='0 0 24 24' fill='rgba(52,211,153,0.18)' stroke='#34D399' "
+        "stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'>"
         "<path d='M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z'/>"
-        "<path d='m9 12 2 2 4-4' fill='none' stroke='#FFFFFF' stroke-width='2.2'/>"
+        "<path d='m9 12 2 2 4-4' fill='none' stroke='#34D399' stroke-width='2.3'/>"
         "</svg></div>"
         "<div>"
-        "<div style='font-size:1.18rem;font-weight:800;letter-spacing:-0.02em;color:#F2EFEA;line-height:1.1;'>SpoofZero</div>"
-        "<div style='font-size:0.68rem;font-weight:700;letter-spacing:0.13em;color:#ABB5A2;'>AI SOC COMMAND</div>"
+        "<div style='font-size:1.18rem;font-weight:800;letter-spacing:-0.02em;color:#F8FAFC;line-height:1.1;'>SpoofZero</div>"
+        "<div style='font-size:0.68rem;font-weight:700;letter-spacing:0.13em;color:#86A394;'>AI SOC COMMAND</div>"
         "</div></div>"
     )
 
@@ -888,19 +880,19 @@ def _render_left_sidebar(integrity: dict[str, Any], api_online: bool) -> None:
 
         st.markdown("<div class='sz-sidebar-section'>System Telemetry</div>", unsafe_allow_html=True)
         sys_ok = integrity.get("overall_system_status") == "Operational"
-        dot_color = "#22C55E" if sys_ok else "#F59E0B"
-        border_color = "#ABB5A2" if sys_ok else "#F59E0B"
+        dot_color = "#10B981" if sys_ok else "#F59E0B"
+        border_color = "#2B4637" if sys_ok else "#F59E0B"
         status_title = "SYSTEM ONLINE" if sys_ok else "DEGRADED MODE"
         api_note = "FastAPI Connected" if api_online else "Standalone Pipeline"
         st.markdown(
             f"<div class='sz-status-box' style='border-color:{border_color};'>"
             f"<div style='display:flex;align-items:center;justify-content:space-between;'>"
-            f"<span style='font-size:0.78rem;font-weight:700;color:#F2EFEA;'>"
+            f"<span style='font-size:0.78rem;font-weight:700;color:#F8FAFC;'>"
             f"<span class='sz-dot' style='background:{dot_color};'></span>{status_title}"
             f"</span>"
-            f"<span style='font-size:0.7rem;color:#ABB5A2;'>v1.0</span>"
+            f"<span style='font-size:0.7rem;color:#86A394;'>v1.0</span>"
             f"</div>"
-            f"<div style='font-size:0.75rem;color:#F2EFEA;opacity:0.88;margin-top:4px;'>{html.escape(api_note)}</div>"
+            f"<div style='font-size:0.75rem;color:#F8FAFC;opacity:0.88;margin-top:4px;'>{html.escape(api_note)}</div>"
             f"</div>",
             unsafe_allow_html=True,
         )
@@ -909,12 +901,12 @@ def _render_left_sidebar(integrity: dict[str, Any], api_online: bool) -> None:
         st.markdown(
             "<div class='sz-profile-box'>"
             "<div style='display:flex;align-items:center;gap:10px;'>"
-            "<div style='width:34px;height:34px;border-radius:50%;background:#ABB5A2;"
-            "border:1px solid #F2EFEA;display:flex;align-items:center;justify-content:center;"
-            "font-weight:800;font-size:0.85rem;color:#5E6855;'>SZ</div>"
+            "<div style='width:34px;height:34px;border-radius:50%;background:#21382C;"
+            "border:1px solid #34D399;display:flex;align-items:center;justify-content:center;"
+            "font-weight:800;font-size:0.85rem;color:#34D399;'>SZ</div>"
             "<div>"
-            "<div style='font-size:0.86rem;font-weight:700;color:#F2EFEA;'>SOC Analyst</div>"
-            "<div style='font-size:0.72rem;color:#ABB5A2;'>Tier-2 Threat Responder</div>"
+            "<div style='font-size:0.86rem;font-weight:700;color:#F8FAFC;'>SOC Analyst</div>"
+            "<div style='font-size:0.72rem;color:#86A394;'>Tier-2 Threat Responder</div>"
             "</div></div></div>",
             unsafe_allow_html=True,
         )
