@@ -6,8 +6,9 @@ __pycache__/
 models/*.onnx
 models/*.pt
 
-# The lightweight runtime model is shared with teammates
+# The lightweight INT8 runtime models are shared for app & cloud deployment
 !models/brand_logo_detector.int8.onnx
+!models/email_classifier_int8.onnx
 
 # Allow benchmark test samples and evaluation report
 !data/

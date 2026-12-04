@@ -3,11 +3,12 @@ fastapi
 uvicorn[standard]
 python-multipart
 Pillow
-pytesseract
-rapidocr-onnxruntime
+numpy
+pandas
+altair
 requests
 onnxruntime
+transformers
+rapidocr-onnxruntime
 tldextract
-ultralytics
-playwright
 pytest

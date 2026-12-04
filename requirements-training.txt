@@ -1,0 +1,6 @@
+# Optional heavy dependencies for model training, dataset capture, and Tesseract fallback
+ultralytics
+playwright
+pytesseract
+torch
+datasets
